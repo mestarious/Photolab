@@ -1,4 +1,4 @@
-package com.personal.photolab
+package com.photoeditor360.app
 
 import io.flutter.embedding.android.FlutterActivity
 

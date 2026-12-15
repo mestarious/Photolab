@@ -18,7 +18,7 @@ class PhotolabApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Photolab',
+    title: 'Photo Editor 360',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,
@@ -136,7 +136,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Photolab', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text('Photo Editor 360', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           PopupMenuButton<String>(
             onSelected: (v) => v == 'recover' ? _recover() : _openFile(),

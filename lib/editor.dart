@@ -608,7 +608,7 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Future<void> exportProject() async {
     final f = await writeTemp(exportProjectFile(doc), 'plab');
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Photolab project'));
+    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Photo Editor 360 project'));
   }
 
   Future<void> openProjectFile() async {
@@ -658,9 +658,9 @@ class _EditorScreenState extends State<EditorScreen> {
       case 'about':
         showAboutDialog(
           context: context,
-          applicationName: 'Photolab',
+          applicationName: 'Photo Editor 360',
           applicationVersion: '1.0',
-          children: const [Text('Personal photo & text editor.')],
+          children: const [Text('Photo & text editor.')],
         );
       case 'exit':
         if (await _confirmLeave() && mounted) {
