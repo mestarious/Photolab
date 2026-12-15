@@ -11,16 +11,56 @@ import 'models.dart';
 final Set<String> customFonts = {};
 
 const googleFontNames = [
-  'Roboto', 'Montserrat', 'Bebas Neue', 'Anton', 'Oswald', 'Lobster', 'Pacifico', 'Dancing Script',
-  'Great Vibes', 'Satisfy', 'Permanent Marker', 'Bangers', 'Righteous', 'Abril Fatface', 'Playfair Display',
-  'Cinzel', 'Russo One', 'Black Ops One', 'Monoton', 'Press Start 2P', 'Orbitron', 'Shadows Into Light',
-  'Caveat', 'Kaushan Script', 'Alfa Slab One', 'Bungee', 'Fredoka', 'Poppins', 'Lato', 'Raleway',
-  'Merriweather', 'Amatic SC', 'Sacramento', 'Creepster', 'Special Elite', 'Audiowide', 'Teko',
-  'Rubik Mono One', 'Yellowtail', 'Courgette', 'Bree Serif', 'Zilla Slab', 'Noto Nastaliq Urdu',
-  'Noto Naskh Arabic', 'Tiro Devanagari Hindi',
+  'Roboto',
+  'Montserrat',
+  'Bebas Neue',
+  'Anton',
+  'Oswald',
+  'Lobster',
+  'Pacifico',
+  'Dancing Script',
+  'Great Vibes',
+  'Satisfy',
+  'Permanent Marker',
+  'Bangers',
+  'Righteous',
+  'Abril Fatface',
+  'Playfair Display',
+  'Cinzel',
+  'Russo One',
+  'Black Ops One',
+  'Monoton',
+  'Press Start 2P',
+  'Orbitron',
+  'Shadows Into Light',
+  'Caveat',
+  'Kaushan Script',
+  'Alfa Slab One',
+  'Bungee',
+  'Fredoka',
+  'Poppins',
+  'Lato',
+  'Raleway',
+  'Merriweather',
+  'Amatic SC',
+  'Sacramento',
+  'Creepster',
+  'Special Elite',
+  'Audiowide',
+  'Teko',
+  'Rubik Mono One',
+  'Yellowtail',
+  'Courgette',
+  'Bree Serif',
+  'Zilla Slab',
+  'Noto Nastaliq Urdu',
+  'Noto Naskh Arabic',
+  'Tiro Devanagari Hindi',
 ];
 
 TextStyle fontStyle(String font, TextStyle base) {
+  // Roboto is the phone's own UI font: no download needed (and works offline).
+  if (font == 'Roboto' && !customFonts.contains(font)) return base;
   if (font.isEmpty || customFonts.contains(font)) return base.copyWith(fontFamily: font.isEmpty ? null : font);
   try {
     return GoogleFonts.getFont(font, textStyle: base);
@@ -66,16 +106,16 @@ Shader coverShader(ui.Image im, Rect r) {
 // ---------- Text ----------
 
 TextStyle textBaseStyle(Layer l) => fontStyle(
-      l.font,
-      TextStyle(
-        fontSize: l.fontSize,
-        letterSpacing: l.letterSpacing,
-        height: l.lineHeight,
-        fontWeight: l.bold ? FontWeight.bold : FontWeight.w400,
-        fontStyle: l.italic ? FontStyle.italic : FontStyle.normal,
-        decoration: l.underline ? TextDecoration.underline : null,
-      ),
-    );
+  l.font,
+  TextStyle(
+    fontSize: l.fontSize,
+    letterSpacing: l.letterSpacing,
+    height: l.lineHeight,
+    fontWeight: l.bold ? FontWeight.bold : FontWeight.w400,
+    fontStyle: l.italic ? FontStyle.italic : FontStyle.normal,
+    decoration: l.underline ? TextDecoration.underline : null,
+  ),
+);
 
 /// Lays out a text layer once (straight or curved) and can draw it with any paint.
 class TextShape {
@@ -126,10 +166,13 @@ class TextShape {
   }
 
   TextPainter _tp(String t, Paint p) => TextPainter(
-        text: TextSpan(text: t, style: base.copyWith(foreground: p, decorationColor: p.color)),
-        textAlign: l.align,
-        textDirection: TextDirection.ltr,
-      )..layout();
+    text: TextSpan(
+      text: t,
+      style: base.copyWith(foreground: p, decorationColor: p.color),
+    ),
+    textAlign: l.align,
+    textDirection: TextDirection.ltr,
+  )..layout();
 
   void draw(Canvas c, Paint p, Offset at) {
     if (_chars.isEmpty) {
@@ -157,13 +200,24 @@ class TextBox {
 TextBox textBox(Layer l) {
   final sh = TextShape(l);
   final ch = sh.size.height;
-  final m = l.strokeWidth + l.depth + math.max(l.shadowDx.abs(), l.shadowDy.abs()) + l.shadowBlur * 1.5 + l.innerBlur + 8 +
+  final m =
+      l.strokeWidth +
+      l.depth +
+      math.max(l.shadowDx.abs(), l.shadowDy.abs()) +
+      l.shadowBlur * 1.5 +
+      l.innerBlur +
+      8 +
       (l.bgColor != null ? l.bgPadding : 0);
   final floorX = l.floorShadow > 0 ? l.floorSkew.abs() * ch * .5 : 0.0;
   return TextBox(
-      sh,
-      EdgeInsets.fromLTRB(m + (l.floorSkew > 0 ? 0 : floorX), m, m + (l.floorSkew > 0 ? floorX : 0),
-          m + (l.reflection > 0 ? ch + l.reflectionGap : 0)));
+    sh,
+    EdgeInsets.fromLTRB(
+      m + (l.floorSkew > 0 ? 0 : floorX),
+      m,
+      m + (l.floorSkew > 0 ? floorX : 0),
+      m + (l.reflection > 0 ? ch + l.reflectionGap : 0),
+    ),
+  );
 }
 
 class TextLayerPainter extends CustomPainter {
@@ -185,14 +239,17 @@ class TextLayerPainter extends CustomPainter {
     if (l.floorShadow > 0) {
       c.save();
       c.translate(o.dx, o.dy + cs.height);
-      c.transform((Matrix4.identity()
-            ..setEntry(0, 1, -l.floorSkew)
-            ..setEntry(1, 1, .5))
-          .storage);
+      c.transform(
+        (Matrix4.identity()
+              ..setEntry(0, 1, -l.floorSkew)
+              ..setEntry(1, 1, .5))
+            .storage,
+      );
       sh.draw(
-          c,
-          solid(l.floorColor.withValues(alpha: l.floorShadow))..maskFilter = MaskFilter.blur(BlurStyle.normal, l.fontSize * .03),
-          Offset(0, -cs.height));
+        c,
+        solid(l.floorColor.withValues(alpha: l.floorShadow))..maskFilter = MaskFilter.blur(BlurStyle.normal, l.fontSize * .03),
+        Offset(0, -cs.height),
+      );
       c.restore();
     }
     if (l.shadowBlur > 0 || l.shadowDx != 0 || l.shadowDy != 0) {
@@ -219,14 +276,18 @@ class TextLayerPainter extends CustomPainter {
       _fill(c, all);
       c.restore();
       c.drawRect(
-          r,
-          Paint()
-            ..blendMode = BlendMode.dstIn
-            ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.white.withValues(alpha: l.reflection), Colors.transparent],
-            ).createShader(r));
+        r,
+        Paint()
+          ..blendMode = BlendMode.dstIn
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.white.withValues(alpha: l.reflection),
+              Colors.transparent,
+            ],
+          ).createShader(r),
+      );
       c.restore();
     }
     if (l.depth > 0) {
@@ -237,26 +298,28 @@ class TextLayerPainter extends CustomPainter {
         final p = solid(Color.lerp(l.depthColor, Colors.black, .35 * i / steps)!);
         if (l.strokeWidth > 0) {
           sh.draw(
-              c,
-              Paint()
-                ..color = p.color
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = l.strokeWidth * 2
-                ..strokeJoin = StrokeJoin.round,
-              o + dir * i.toDouble());
+            c,
+            Paint()
+              ..color = p.color
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = l.strokeWidth * 2
+              ..strokeJoin = StrokeJoin.round,
+            o + dir * i.toDouble(),
+          );
         }
         sh.draw(c, p, o + dir * i.toDouble());
       }
     }
     if (l.strokeWidth > 0) {
       sh.draw(
-          c,
-          Paint()
-            ..color = l.strokeColor
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = l.strokeWidth * 2
-            ..strokeJoin = StrokeJoin.round,
-          o);
+        c,
+        Paint()
+          ..color = l.strokeColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = l.strokeWidth * 2
+          ..strokeJoin = StrokeJoin.round,
+        o,
+      );
     }
     _fill(c, all);
     if (l.innerBlur > 0 || l.innerDx != 0 || l.innerDy != 0) {
@@ -280,13 +343,17 @@ class TextLayerPainter extends CustomPainter {
     c.saveLayer(all, Paint());
     sh.draw(c, Paint()..color = Colors.white, o);
     c.drawRect(
-        all,
-        Paint()
-          ..blendMode = BlendMode.srcIn
-          ..shader = tex != null
-              ? coverShader(tex, content)
-              : LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [l.color, l.gradientEnd!])
-                  .createShader(content));
+      all,
+      Paint()
+        ..blendMode = BlendMode.srcIn
+        ..shader = tex != null
+            ? coverShader(tex, content)
+            : LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [l.color, l.gradientEnd!],
+              ).createShader(content),
+    );
     c.restore();
   }
 
@@ -399,13 +466,14 @@ class ShapePainter extends CustomPainter {
     final lineW = math.max(l.strokeWidth, 2.0);
     if (l.shadowBlur > 0 || l.shadowDx != 0 || l.shadowDy != 0) {
       c.drawPath(
-          path.shift(Offset(l.shadowDx, l.shadowDy)),
-          Paint()
-            ..color = l.shadowColor
-            ..style = open ? PaintingStyle.stroke : PaintingStyle.fill
-            ..strokeWidth = lineW
-            ..strokeCap = StrokeCap.round
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, l.shadowBlur / 2 + .01));
+        path.shift(Offset(l.shadowDx, l.shadowDy)),
+        Paint()
+          ..color = l.shadowColor
+          ..style = open ? PaintingStyle.stroke : PaintingStyle.fill
+          ..strokeWidth = lineW
+          ..strokeCap = StrokeCap.round
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, l.shadowBlur / 2 + .01),
+      );
     }
     if (l.fill && !open) {
       final p = Paint()..color = l.color;
@@ -413,8 +481,11 @@ class ShapePainter extends CustomPainter {
       if (tex != null) {
         p.shader = coverShader(tex, Offset.zero & s);
       } else if (l.gradientEnd != null) {
-        p.shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [l.color, l.gradientEnd!])
-            .createShader(Offset.zero & s);
+        p.shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [l.color, l.gradientEnd!],
+        ).createShader(Offset.zero & s);
       }
       c.drawPath(path, p);
     }
@@ -459,13 +530,22 @@ Matrix4 perspectiveMatrix(List<double> p, Size s) {
   final dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
   double a, b, c, d, e, f, g = 0, hh = 0;
   if (dx3.abs() < 1e-9 && dy3.abs() < 1e-9) {
-    a = x1 - x0; b = x2 - x1; c = x0; d = y1 - y0; e = y2 - y1; f = y0;
+    a = x1 - x0;
+    b = x2 - x1;
+    c = x0;
+    d = y1 - y0;
+    e = y2 - y1;
+    f = y0;
   } else {
     final den = dx1 * dy2 - dx2 * dy1;
     g = (dx3 * dy2 - dx2 * dy3) / den;
     hh = (dx1 * dy3 - dx3 * dy1) / den;
-    a = x1 - x0 + g * x1; b = x3 - x0 + hh * x3; c = x0;
-    d = y1 - y0 + g * y1; e = y3 - y0 + hh * y3; f = y0;
+    a = x1 - x0 + g * x1;
+    b = x3 - x0 + hh * x3;
+    c = x0;
+    d = y1 - y0 + g * y1;
+    e = y3 - y0 + hh * y3;
+    f = y0;
   }
   return Matrix4.zero()
     ..setEntry(0, 0, a / w)
@@ -501,12 +581,14 @@ class _RenderPerspective extends RenderProxyBox {
   Matrix4 get _m => perspectiveMatrix(corners, size);
 
   @override
-  void paint(PaintingContext context, Offset offset) =>
-      context.pushTransform(needsCompositing, offset, _m, super.paint);
+  void paint(PaintingContext context, Offset offset) => context.pushTransform(needsCompositing, offset, _m, super.paint);
 
   @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
-      result.addWithPaintTransform(transform: _m, position: position, hitTest: (r, p) => super.hitTest(r, position: p));
+  bool hitTest(BoxHitTestResult result, {required Offset position}) => result.addWithPaintTransform(
+    transform: _m,
+    position: position,
+    hitTest: (r, p) => super.hitTest(r, position: p),
+  );
 
   @override
   void applyPaintTransform(RenderBox child, Matrix4 transform) => transform.multiply(_m);
@@ -579,10 +661,26 @@ Mat contrastMat(double v) {
 Mat saturationMat(double s) {
   const r = .2126, g = .7152, b = .0722;
   return [
-    r * (1 - s) + s, g * (1 - s), b * (1 - s), 0, 0,
-    r * (1 - s), g * (1 - s) + s, b * (1 - s), 0, 0,
-    r * (1 - s), g * (1 - s), b * (1 - s) + s, 0, 0,
-    0, 0, 0, 1, 0,
+    r * (1 - s) + s,
+    g * (1 - s),
+    b * (1 - s),
+    0,
+    0,
+    r * (1 - s),
+    g * (1 - s) + s,
+    b * (1 - s),
+    0,
+    0,
+    r * (1 - s),
+    g * (1 - s),
+    b * (1 - s) + s,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
   ];
 }
 
@@ -590,10 +688,26 @@ Mat hueMat(double deg) {
   final a = deg * math.pi / 180, c = math.cos(a), s = math.sin(a);
   const lr = .213, lg = .715, lb = .072;
   return [
-    lr + c * (1 - lr) + s * -lr, lg + c * -lg + s * -lg, lb + c * -lb + s * (1 - lb), 0, 0,
-    lr + c * -lr + s * .143, lg + c * (1 - lg) + s * .14, lb + c * -lb + s * -.283, 0, 0,
-    lr + c * -lr + s * -(1 - lr), lg + c * -lg + s * lg, lb + c * (1 - lb) + s * lb, 0, 0,
-    0, 0, 0, 1, 0,
+    lr + c * (1 - lr) + s * -lr,
+    lg + c * -lg + s * -lg,
+    lb + c * -lb + s * (1 - lb),
+    0,
+    0,
+    lr + c * -lr + s * .143,
+    lg + c * (1 - lg) + s * .14,
+    lb + c * -lb + s * -.283,
+    0,
+    0,
+    lr + c * -lr + s * -(1 - lr),
+    lg + c * -lg + s * lg,
+    lb + c * (1 - lb) + s * lb,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
   ];
 }
 
@@ -649,7 +763,10 @@ Widget layerContent(Layer l, {bool editPoints = false}) {
     case LayerKind.text:
       return textLayer(l);
     case LayerKind.shape:
-      return CustomPaint(size: Size(l.width, l.height), painter: ShapePainter(l, editPoints: editPoints));
+      return CustomPaint(
+        size: Size(l.width, l.height),
+        painter: ShapePainter(l, editPoints: editPoints),
+      );
     case LayerKind.image:
       final bytes = imageStore[l.imageId];
       return bytes == null
@@ -673,8 +790,20 @@ class NoisePainter extends CustomPainter {
       (i.isEven ? light : dark).add(Offset(rnd.nextDouble() * s.width, rnd.nextDouble() * s.height));
     }
     final w = math.max(1.5, s.shortestSide / 500);
-    c.drawPoints(ui.PointMode.points, light, Paint()..color = Colors.white.withValues(alpha: .5)..strokeWidth = w);
-    c.drawPoints(ui.PointMode.points, dark, Paint()..color = Colors.black.withValues(alpha: .5)..strokeWidth = w);
+    c.drawPoints(
+      ui.PointMode.points,
+      light,
+      Paint()
+        ..color = Colors.white.withValues(alpha: .5)
+        ..strokeWidth = w,
+    );
+    c.drawPoints(
+      ui.PointMode.points,
+      dark,
+      Paint()
+        ..color = Colors.black.withValues(alpha: .5)
+        ..strokeWidth = w,
+    );
   }
 
   @override
@@ -715,9 +844,10 @@ Widget background(Doc d) {
     Widget img = Image.memory(bytes, fit: BoxFit.cover, width: d.width, height: d.height, gaplessPlayback: true);
     if (d.bgFlipX || d.bgFlipY) {
       img = Transform(
-          alignment: Alignment.center,
-          transform: Matrix4.diagonal3Values(d.bgFlipX ? -1 : 1, d.bgFlipY ? -1 : 1, 1),
-          child: img);
+        alignment: Alignment.center,
+        transform: Matrix4.diagonal3Values(d.bgFlipX ? -1 : 1, d.bgFlipY ? -1 : 1, 1),
+        child: img,
+      );
     }
     layer = Stack(fit: StackFit.expand, children: [bg, img]);
   }
@@ -725,84 +855,116 @@ Widget background(Doc d) {
   layer = ColorFiltered(colorFilter: ColorFilter.matrix(adjustMat(d.adjust)), child: layer);
   if (d.adjust.blur > 0) {
     layer = ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: d.adjust.blur, sigmaY: d.adjust.blur, tileMode: TileMode.clamp), child: layer);
+      imageFilter: ui.ImageFilter.blur(sigmaX: d.adjust.blur, sigmaY: d.adjust.blur, tileMode: TileMode.clamp),
+      child: layer,
+    );
   }
   return ClipRect(
-    child: Stack(fit: StackFit.expand, children: [
-      layer,
-      if (d.adjust.noise > 0) CustomPaint(painter: NoisePainter(d.adjust.noise)),
-      if (d.adjust.stripes > 0) CustomPaint(painter: StripesPainter(d.adjust.stripes, d.adjust.stripeSpacing)),
-      if (d.adjust.vignette > 0)
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: RadialGradient(
-              radius: 0.9,
-              colors: [Colors.transparent, Colors.black.withValues(alpha: d.adjust.vignette)],
-              stops: const [.45, 1],
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        layer,
+        if (d.adjust.noise > 0) CustomPaint(painter: NoisePainter(d.adjust.noise)),
+        if (d.adjust.stripes > 0) CustomPaint(painter: StripesPainter(d.adjust.stripes, d.adjust.stripeSpacing)),
+        if (d.adjust.vignette > 0)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                radius: 0.9,
+                colors: [
+                  Colors.transparent,
+                  Colors.black.withValues(alpha: d.adjust.vignette),
+                ],
+                stops: const [.45, 1],
+              ),
             ),
           ),
-        ),
-    ]),
+      ],
+    ),
   );
 }
 
 /// The whole picture. [selectedId] draws a selection outline (null when exporting).
-Widget canvasView(Doc d,
-    {String? selectedId,
-    bool editPoints = false,
-    void Function(Layer)? onTap,
-    void Function(Layer)? onDoubleTap,
-    void Function(Layer, Offset local, Size size, bool start)? onPointDrag}) {
+Widget canvasView(
+  Doc d, {
+  String? selectedId,
+  bool editPoints = false,
+  void Function(Layer)? onTap,
+  void Function(Layer)? onPointerDown,
+  void Function(Layer)? onDoubleTap,
+  void Function(Layer, Offset local, Size size, bool start)? onPointDrag,
+}) {
   return SizedBox(
     width: d.width,
     height: d.height,
-    child: Stack(clipBehavior: Clip.hardEdge, children: [
-      Positioned.fill(child: background(d)),
-      for (final l in d.layers)
-        if (l.visible)
-          if (l.kind == LayerKind.drawing)
-            Positioned.fill(child: IgnorePointer(child: Opacity(opacity: l.opacity, child: CustomPaint(painter: DrawingPainter(l.strokes)))))
-          else
-            Positioned(
-              left: l.x,
-              top: l.y,
-              child: FractionalTranslation(
-                translation: const Offset(-.5, -.5),
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: layerMatrix(l),
-                  child: _wrapPerspective(
-                    l,
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onTap == null ? null : () => onTap(l),
-                      onDoubleTap: onDoubleTap == null ? null : () => onDoubleTap(l),
-                      onPanStart: editPoints && selectedId == l.id && onPointDrag != null
-                          ? (e) => onPointDrag(l, e.localPosition, Size(l.width, l.height), true)
-                          : null,
-                      onPanUpdate: editPoints && selectedId == l.id && onPointDrag != null
-                          ? (e) => onPointDrag(l, e.localPosition, Size(l.width, l.height), false)
-                          : null,
-                      child: Container(
-                        key: layerKeys.putIfAbsent(l.id, GlobalKey.new),
-                        foregroundDecoration: selectedId == l.id
-                            ? BoxDecoration(border: Border.all(color: Colors.cyanAccent, width: 3 / l.scale.clamp(.2, 10)))
-                            : null,
-                        child: Opacity(
-                            opacity: l.opacity, child: layerContent(l, editPoints: editPoints && selectedId == l.id)),
+    child: Stack(
+      clipBehavior: Clip.hardEdge,
+      children: [
+        Positioned.fill(child: background(d)),
+        for (final l in d.layers)
+          if (l.visible)
+            if (l.kind == LayerKind.drawing)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: l.opacity,
+                    child: CustomPaint(painter: DrawingPainter(l.strokes)),
+                  ),
+                ),
+              )
+            else
+              Positioned(
+                left: l.x,
+                top: l.y,
+                child: FractionalTranslation(
+                  translation: const Offset(-.5, -.5),
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: layerMatrix(l),
+                    child: _wrapPerspective(
+                      l,
+                      Listener(
+                        onPointerDown: onPointerDown == null ? null : (_) => onPointerDown(l),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onTap == null ? null : () => onTap(l),
+                          onDoubleTap: onDoubleTap == null ? null : () => onDoubleTap(l),
+                          onPanStart: editPoints && selectedId == l.id && onPointDrag != null
+                              ? (e) => onPointDrag(l, e.localPosition, Size(l.width, l.height), true)
+                              : null,
+                          onPanUpdate: editPoints && selectedId == l.id && onPointDrag != null
+                              ? (e) => onPointDrag(l, e.localPosition, Size(l.width, l.height), false)
+                              : null,
+                          child: Container(
+                            key: layerKeys.putIfAbsent(l.id, GlobalKey.new),
+                            foregroundDecoration: selectedId == l.id
+                                ? BoxDecoration(
+                                    border: Border.all(color: Colors.cyanAccent, width: 3 / l.scale.clamp(.2, 10)),
+                                  )
+                                : null,
+                            child: Opacity(
+                              opacity: l.opacity,
+                              child: layerContent(l, editPoints: editPoints && selectedId == l.id),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
+        if (d.borderWidth > 0)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: d.borderColor, width: d.borderWidth),
+                ),
+              ),
             ),
-      if (d.borderWidth > 0)
-        Positioned.fill(
-          child: IgnorePointer(
-            child: DecoratedBox(decoration: BoxDecoration(border: Border.all(color: d.borderColor, width: d.borderWidth))),
           ),
-        ),
-    ]),
+      ],
+    ),
   );
 }
 

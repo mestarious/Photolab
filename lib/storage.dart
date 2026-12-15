@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -72,7 +73,9 @@ Future<List<ProjectInfo>> listProjects() async {
   for (final d in root.listSync().whereType<Directory>()) {
     final json = File('${d.path}/project.json');
     if (!json.existsSync()) continue;
-    list.add(ProjectInfo(d.uri.pathSegments.where((s) => s.isNotEmpty).last, File('${d.path}/thumb.png'), json.lastModifiedSync()));
+    list.add(
+      ProjectInfo(d.uri.pathSegments.where((s) => s.isNotEmpty).last, File('${d.path}/thumb.png'), json.lastModifiedSync()),
+    );
   }
   list.sort((a, b) => b.modified.compareTo(a.modified));
   return list;
@@ -124,6 +127,8 @@ Future<File> writeTemp(Uint8List bytes, String ext) async {
   return f;
 }
 
+Future<Uint8List> pngToJpgAsync(Uint8List png, int quality) => Isolate.run(() => pngToJpg(png, quality));
+
 /// JPEG has no transparency, so flatten onto white first.
 Uint8List pngToJpg(Uint8List png, int quality) {
   final src = img.decodePng(png)!;
@@ -156,12 +161,17 @@ Future<Doc?> recoverAutosave() async {
 
 // ---------- Portable project file (.plab = JSON with embedded images) ----------
 
-Uint8List exportProjectFile(Doc doc) => utf8.encode(jsonEncode({
-      'format': 'photolab',
-      'version': 1,
-      'doc': doc.toJson(),
-      'images': {for (final id in doc.imageIds) if (imageStore[id] != null) id: base64Encode(imageStore[id]!)},
-    }));
+Uint8List exportProjectFile(Doc doc) => utf8.encode(
+  jsonEncode({
+    'format': 'photolab',
+    'version': 1,
+    'doc': doc.toJson(),
+    'images': {
+      for (final id in doc.imageIds)
+        if (imageStore[id] != null) id: base64Encode(imageStore[id]!),
+    },
+  }),
+);
 
 Doc importProjectFile(Uint8List bytes) {
   final j = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;

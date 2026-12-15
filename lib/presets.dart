@@ -3,10 +3,30 @@ import 'package:material_ui/material_ui.dart';
 import 'models.dart';
 
 const palette = [
-  Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFF9E9E9E), Color(0xFFF44336), Color(0xFFE91E63), Color(0xFF9C27B0),
-  Color(0xFF673AB7), Color(0xFF3F51B5), Color(0xFF2196F3), Color(0xFF03A9F4), Color(0xFF00BCD4), Color(0xFF009688),
-  Color(0xFF4CAF50), Color(0xFF8BC34A), Color(0xFFCDDC39), Color(0xFFFFEB3B), Color(0xFFFFC107), Color(0xFFFF9800),
-  Color(0xFFFF5722), Color(0xFF795548), Color(0xFFFFD700), Color(0xFFC0C0C0), Color(0xFF1B263B), Color(0xFFFFB6C1),
+  Color(0xFFFFFFFF),
+  Color(0xFF000000),
+  Color(0xFF9E9E9E),
+  Color(0xFFF44336),
+  Color(0xFFE91E63),
+  Color(0xFF9C27B0),
+  Color(0xFF673AB7),
+  Color(0xFF3F51B5),
+  Color(0xFF2196F3),
+  Color(0xFF03A9F4),
+  Color(0xFF00BCD4),
+  Color(0xFF009688),
+  Color(0xFF4CAF50),
+  Color(0xFF8BC34A),
+  Color(0xFFCDDC39),
+  Color(0xFFFFEB3B),
+  Color(0xFFFFC107),
+  Color(0xFFFF9800),
+  Color(0xFFFF5722),
+  Color(0xFF795548),
+  Color(0xFFFFD700),
+  Color(0xFFC0C0C0),
+  Color(0xFF1B263B),
+  Color(0xFFFFB6C1),
 ];
 
 const canvasPresets = {
@@ -35,12 +55,29 @@ final Map<String, (IconData, double Function(Adjust), double, double, void Funct
 };
 
 // Text style = every visual field of a text layer except content and placement.
-const _notStyle = {'id', 'kind', 'name', 'x', 'y', 'scale', 'rotation', 'text', 'imageId', 'strokes', 'visible', 'locked', 'shape', 'width', 'height', 'bezier'};
+const _notStyle = {
+  'id',
+  'kind',
+  'name',
+  'x',
+  'y',
+  'scale',
+  'rotation',
+  'text',
+  'imageId',
+  'strokes',
+  'visible',
+  'locked',
+  'shape',
+  'width',
+  'height',
+  'bezier',
+};
 
 Map<String, dynamic> styleOf(Layer l) => {
-      for (final e in l.toJson().entries)
-        if (!_notStyle.contains(e.key)) e.key: e.value,
-    };
+  for (final e in l.toJson().entries)
+    if (!_notStyle.contains(e.key)) e.key: e.value,
+};
 
 void applyStyle(Layer target, Map<String, dynamic> style) {
   // Start from defaults so effects missing in [style] are switched off.
@@ -95,24 +132,81 @@ void _assign(Layer a, Layer b) {
     ..flipY = b.flipY;
 }
 
-
 /// Built-in text styles. Font sizes here are relative to 100 and rescaled on apply.
 final List<Map<String, dynamic>> builtinStyles = [
   styleOf(Layer(kind: LayerKind.text, font: 'Roboto')),
   styleOf(Layer(kind: LayerKind.text, font: 'Raleway', color: const Color(0xFFF5F5F5), letterSpacing: 4)),
   styleOf(Layer(kind: LayerKind.text, font: 'Anton', strokeWidth: 6, strokeColor: Colors.black)),
-  styleOf(Layer(kind: LayerKind.text, font: 'Monoton', color: const Color(0xFFFF4FD8), shadowColor: const Color(0xFFFF00C8), shadowBlur: 40)),
-  styleOf(Layer(kind: LayerKind.text, font: 'Alfa Slab One', color: const Color(0xFFFFE082), gradientEnd: const Color(0xFFB8860B), depth: 14, depthColor: const Color(0xFF6D4C00))),
-  styleOf(Layer(kind: LayerKind.text, font: 'Righteous', color: const Color(0xFFFF9800), gradientEnd: const Color(0xFFE91E63), strokeWidth: 4, strokeColor: const Color(0xFF2A0845), floorShadow: .5)),
+  styleOf(
+    Layer(
+      kind: LayerKind.text,
+      font: 'Monoton',
+      color: const Color(0xFFFF4FD8),
+      shadowColor: const Color(0xFFFF00C8),
+      shadowBlur: 40,
+    ),
+  ),
+  styleOf(
+    Layer(
+      kind: LayerKind.text,
+      font: 'Alfa Slab One',
+      color: const Color(0xFFFFE082),
+      gradientEnd: const Color(0xFFB8860B),
+      depth: 14,
+      depthColor: const Color(0xFF6D4C00),
+    ),
+  ),
+  styleOf(
+    Layer(
+      kind: LayerKind.text,
+      font: 'Righteous',
+      color: const Color(0xFFFF9800),
+      gradientEnd: const Color(0xFFE91E63),
+      strokeWidth: 4,
+      strokeColor: const Color(0xFF2A0845),
+      floorShadow: .5,
+    ),
+  ),
   styleOf(Layer(kind: LayerKind.text, font: 'Montserrat', bold: true, reflection: .45, reflectionGap: 4)),
   styleOf(Layer(kind: LayerKind.text, font: 'Cinzel', color: const Color(0xFF9E9E9E), emboss: .7)),
-  styleOf(Layer(kind: LayerKind.text, font: 'Bangers', color: const Color(0xFFFFEB3B), strokeWidth: 5, strokeColor: Colors.black, shadowDx: 8, shadowDy: 8, shadowColor: Colors.black)),
+  styleOf(
+    Layer(
+      kind: LayerKind.text,
+      font: 'Bangers',
+      color: const Color(0xFFFFEB3B),
+      strokeWidth: 5,
+      strokeColor: Colors.black,
+      shadowDx: 8,
+      shadowDy: 8,
+      shadowColor: Colors.black,
+    ),
+  ),
   styleOf(Layer(kind: LayerKind.text, font: 'Lobster', color: const Color(0xFFFFFFFF), curve: 35, shadowBlur: 10)),
   styleOf(Layer(kind: LayerKind.text, font: 'Bebas Neue', color: Colors.white, floorShadow: .6, floorSkew: .8)),
   styleOf(Layer(kind: LayerKind.text, font: 'Bungee', color: const Color(0xFF4DD0E1), innerBlur: 8, innerDx: 4, innerDy: 4)),
-  styleOf(Layer(kind: LayerKind.text, font: 'Pacifico', color: Colors.white, bgColor: const Color(0xFFE91E63), bgPadding: 20, bgRadius: 16)),
-  styleOf(Layer(kind: LayerKind.text, font: 'Press Start 2P', color: const Color(0xFF76FF03), shadowDx: 5, shadowDy: 5, shadowColor: const Color(0xFF1B5E20))),
-  styleOf(Layer(kind: LayerKind.text, font: 'Great Vibes', color: const Color(0xFFFFD700), shadowBlur: 6, shadowColor: Colors.black54)),
+  styleOf(
+    Layer(
+      kind: LayerKind.text,
+      font: 'Pacifico',
+      color: Colors.white,
+      bgColor: const Color(0xFFE91E63),
+      bgPadding: 20,
+      bgRadius: 16,
+    ),
+  ),
+  styleOf(
+    Layer(
+      kind: LayerKind.text,
+      font: 'Press Start 2P',
+      color: const Color(0xFF76FF03),
+      shadowDx: 5,
+      shadowDy: 5,
+      shadowColor: const Color(0xFF1B5E20),
+    ),
+  ),
+  styleOf(
+    Layer(kind: LayerKind.text, font: 'Great Vibes', color: const Color(0xFFFFD700), shadowBlur: 6, shadowColor: Colors.black54),
+  ),
 ];
 
 const quotes = [
@@ -139,10 +233,88 @@ const quotes = [
 ];
 
 const stickers = [
-  '😀', '😂', '🥰', '😍', '😎', '🤩', '😇', '🥳', '😜', '🤔', '😴', '😭', '😡', '🤯',
-  '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💔', '💖', '✨', '⭐', '🌟', '💫',
-  '🔥', '💯', '👍', '👏', '🙏', '💪', '✌️', '👌', '🤝', '👑', '💎', '🎉', '🎊', '🎁',
-  '🎂', '🎈', '🌹', '🌸', '🌺', '🌻', '🍀', '🌈', '☀️', '🌙', '⚡', '❄️', '🌊', '🍕',
-  '☕', '🍰', '🎵', '🎶', '📷', '🎮', '⚽', '🏆', '🚀', '✈️', '🏖️', '🐱', '🐶', '🦋',
-  '➡️', '⬅️', '⬆️', '⬇️', '✅', '❌', '❗', '❓', '💬', '💭', '🔔', '📍', '🕌', '🌙',
+  '😀',
+  '😂',
+  '🥰',
+  '😍',
+  '😎',
+  '🤩',
+  '😇',
+  '🥳',
+  '😜',
+  '🤔',
+  '😴',
+  '😭',
+  '😡',
+  '🤯',
+  '❤️',
+  '🧡',
+  '💛',
+  '💚',
+  '💙',
+  '💜',
+  '🖤',
+  '🤍',
+  '💔',
+  '💖',
+  '✨',
+  '⭐',
+  '🌟',
+  '💫',
+  '🔥',
+  '💯',
+  '👍',
+  '👏',
+  '🙏',
+  '💪',
+  '✌️',
+  '👌',
+  '🤝',
+  '👑',
+  '💎',
+  '🎉',
+  '🎊',
+  '🎁',
+  '🎂',
+  '🎈',
+  '🌹',
+  '🌸',
+  '🌺',
+  '🌻',
+  '🍀',
+  '🌈',
+  '☀️',
+  '🌙',
+  '⚡',
+  '❄️',
+  '🌊',
+  '🍕',
+  '☕',
+  '🍰',
+  '🎵',
+  '🎶',
+  '📷',
+  '🎮',
+  '⚽',
+  '🏆',
+  '🚀',
+  '✈️',
+  '🏖️',
+  '🐱',
+  '🐶',
+  '🦋',
+  '➡️',
+  '⬅️',
+  '⬆️',
+  '⬇️',
+  '✅',
+  '❌',
+  '❗',
+  '❓',
+  '💬',
+  '💭',
+  '🔔',
+  '📍',
+  '🕌',
+  '🌙',
 ];

@@ -26,17 +26,22 @@ class Stroke {
   Stroke(this.points, this.color, this.width, {this.erase = false});
 
   Map<String, dynamic> toJson() => {
-        'p': [for (final o in points) ...[o.dx, o.dy]],
-        'c': _c(color),
-        'w': width,
-        'e': erase,
-      };
+    'p': [
+      for (final o in points) ...[o.dx, o.dy],
+    ],
+    'c': _c(color),
+    'w': width,
+    'e': erase,
+  };
 
   factory Stroke.fromJson(Map<String, dynamic> j) {
     final p = (j['p'] as List).cast<num>();
-    return Stroke([for (var i = 0; i + 1 < p.length; i += 2) Offset(p[i].toDouble(), p[i + 1].toDouble())],
-        Color(j['c']), (j['w'] as num).toDouble(),
-        erase: j['e'] ?? false);
+    return Stroke(
+      [for (var i = 0; i + 1 < p.length; i += 2) Offset(p[i].toDouble(), p[i + 1].toDouble())],
+      Color(j['c']),
+      (j['w'] as num).toDouble(),
+      erase: j['e'] ?? false,
+    );
   }
 }
 
@@ -149,55 +154,138 @@ class Layer {
     this.imageId,
     this.imageWidth = 500,
     List<Stroke>? strokes,
-  })  : id = id ?? newId(),
-        strokes = strokes ?? [],
-        persp = persp ?? List.filled(8, 0.0),
-        bezier = bezier ?? [0, 1, .3, 0, .7, 1, 1, 0];
+  }) : id = id ?? newId(),
+       strokes = strokes ?? [],
+       persp = persp ?? List.filled(8, 0.0),
+       bezier = bezier ?? [0, 1, .3, 0, .7, 1, 1, 0];
 
   bool get hasPerspective => persp.any((v) => v != 0);
 
   Map<String, dynamic> toJson() => {
-        'id': id, 'kind': kind.index, 'name': name,
-        'x': x, 'y': y, 'scale': scale, 'rotation': rotation, 'rotX': rotX, 'rotY': rotY,
-        'opacity': opacity, 'flipX': flipX, 'flipY': flipY, 'visible': visible, 'locked': locked,
-        'text': text, 'font': font, 'fontSize': fontSize, 'letterSpacing': letterSpacing,
-        'lineHeight': lineHeight, 'bold': bold, 'italic': italic, 'underline': underline,
-        'align': align.index, 'color': _c(color), 'gradientEnd': gradientEnd == null ? null : _c(gradientEnd!),
-        'strokeColor': _c(strokeColor), 'strokeWidth': strokeWidth,
-        'shadowColor': _c(shadowColor), 'shadowBlur': shadowBlur, 'shadowDx': shadowDx, 'shadowDy': shadowDy,
-        'depthColor': _c(depthColor), 'depth': depth, 'depthAngle': depthAngle,
-        'bgColor': bgColor == null ? null : _c(bgColor!), 'bgPadding': bgPadding, 'bgRadius': bgRadius,
-        'curve': curve, 'textureId': textureId, 'innerColor': _c(innerColor), 'innerBlur': innerBlur,
-        'innerDx': innerDx, 'innerDy': innerDy, 'emboss': emboss, 'floorColor': _c(floorColor),
-        'floorShadow': floorShadow, 'floorSkew': floorSkew, 'reflection': reflection, 'reflectionGap': reflectionGap,
-        'persp': persp, 'bezier': bezier,
-        'shape': shape.index, 'width': width, 'height': height, 'cornerRadius': cornerRadius, 'fill': fill,
-        'imageId': imageId, 'imageWidth': imageWidth,
-        'strokes': [for (final s in strokes) s.toJson()],
-      };
+    'id': id,
+    'kind': kind.index,
+    'name': name,
+    'x': x,
+    'y': y,
+    'scale': scale,
+    'rotation': rotation,
+    'rotX': rotX,
+    'rotY': rotY,
+    'opacity': opacity,
+    'flipX': flipX,
+    'flipY': flipY,
+    'visible': visible,
+    'locked': locked,
+    'text': text,
+    'font': font,
+    'fontSize': fontSize,
+    'letterSpacing': letterSpacing,
+    'lineHeight': lineHeight,
+    'bold': bold,
+    'italic': italic,
+    'underline': underline,
+    'align': align.index,
+    'color': _c(color),
+    'gradientEnd': gradientEnd == null ? null : _c(gradientEnd!),
+    'strokeColor': _c(strokeColor),
+    'strokeWidth': strokeWidth,
+    'shadowColor': _c(shadowColor),
+    'shadowBlur': shadowBlur,
+    'shadowDx': shadowDx,
+    'shadowDy': shadowDy,
+    'depthColor': _c(depthColor),
+    'depth': depth,
+    'depthAngle': depthAngle,
+    'bgColor': bgColor == null ? null : _c(bgColor!),
+    'bgPadding': bgPadding,
+    'bgRadius': bgRadius,
+    'curve': curve,
+    'textureId': textureId,
+    'innerColor': _c(innerColor),
+    'innerBlur': innerBlur,
+    'innerDx': innerDx,
+    'innerDy': innerDy,
+    'emboss': emboss,
+    'floorColor': _c(floorColor),
+    'floorShadow': floorShadow,
+    'floorSkew': floorSkew,
+    'reflection': reflection,
+    'reflectionGap': reflectionGap,
+    'persp': persp,
+    'bezier': bezier,
+    'shape': shape.index,
+    'width': width,
+    'height': height,
+    'cornerRadius': cornerRadius,
+    'fill': fill,
+    'imageId': imageId,
+    'imageWidth': imageWidth,
+    'strokes': [for (final s in strokes) s.toJson()],
+  };
 
   factory Layer.fromJson(Map<String, dynamic> j) {
     double d(String k, [double def = 0]) => (j[k] as num?)?.toDouble() ?? def;
     Color? oc(String k) => j[k] == null ? null : Color(j[k]);
     List<double>? dl(String k) => (j[k] as List?)?.map((e) => (e as num).toDouble()).toList();
     return Layer(
-      curve: d('curve'), textureId: j['textureId'], innerColor: oc('innerColor') ?? const Color(0xAA000000),
-      innerBlur: d('innerBlur'), innerDx: d('innerDx'), innerDy: d('innerDy'), emboss: d('emboss'),
-      floorColor: oc('floorColor') ?? const Color(0xFF000000), floorShadow: d('floorShadow'), floorSkew: d('floorSkew', .5),
-      reflection: d('reflection'), reflectionGap: d('reflectionGap'), persp: dl('persp'), bezier: dl('bezier'),
-      id: j['id'], kind: LayerKind.values[j['kind']], name: j['name'],
-      x: d('x'), y: d('y'), scale: d('scale'), rotation: d('rotation'), rotX: d('rotX'), rotY: d('rotY'),
-      opacity: d('opacity'), flipX: j['flipX'], flipY: j['flipY'], visible: j['visible'], locked: j['locked'],
-      text: j['text'], font: j['font'], fontSize: d('fontSize'), letterSpacing: d('letterSpacing'),
-      lineHeight: d('lineHeight'), bold: j['bold'], italic: j['italic'], underline: j['underline'],
-      align: TextAlign.values[j['align']], color: Color(j['color']), gradientEnd: oc('gradientEnd'),
-      strokeColor: Color(j['strokeColor']), strokeWidth: d('strokeWidth'),
-      shadowColor: Color(j['shadowColor']), shadowBlur: d('shadowBlur'), shadowDx: d('shadowDx'), shadowDy: d('shadowDy'),
-      depthColor: Color(j['depthColor']), depth: d('depth'), depthAngle: d('depthAngle'),
-      bgColor: oc('bgColor'), bgPadding: d('bgPadding'), bgRadius: d('bgRadius'),
-      shape: ShapeKind.values[j['shape']], width: d('width'), height: d('height'),
-      cornerRadius: d('cornerRadius'), fill: j['fill'],
-      imageId: j['imageId'], imageWidth: d('imageWidth'),
+      curve: d('curve'),
+      textureId: j['textureId'],
+      innerColor: oc('innerColor') ?? const Color(0xAA000000),
+      innerBlur: d('innerBlur'),
+      innerDx: d('innerDx'),
+      innerDy: d('innerDy'),
+      emboss: d('emboss'),
+      floorColor: oc('floorColor') ?? const Color(0xFF000000),
+      floorShadow: d('floorShadow'),
+      floorSkew: d('floorSkew', .5),
+      reflection: d('reflection'),
+      reflectionGap: d('reflectionGap'),
+      persp: dl('persp'),
+      bezier: dl('bezier'),
+      id: j['id'],
+      kind: LayerKind.values[j['kind']],
+      name: j['name'],
+      x: d('x'),
+      y: d('y'),
+      scale: d('scale'),
+      rotation: d('rotation'),
+      rotX: d('rotX'),
+      rotY: d('rotY'),
+      opacity: d('opacity'),
+      flipX: j['flipX'],
+      flipY: j['flipY'],
+      visible: j['visible'],
+      locked: j['locked'],
+      text: j['text'],
+      font: j['font'],
+      fontSize: d('fontSize'),
+      letterSpacing: d('letterSpacing'),
+      lineHeight: d('lineHeight'),
+      bold: j['bold'],
+      italic: j['italic'],
+      underline: j['underline'],
+      align: TextAlign.values[j['align']],
+      color: Color(j['color']),
+      gradientEnd: oc('gradientEnd'),
+      strokeColor: Color(j['strokeColor']),
+      strokeWidth: d('strokeWidth'),
+      shadowColor: Color(j['shadowColor']),
+      shadowBlur: d('shadowBlur'),
+      shadowDx: d('shadowDx'),
+      shadowDy: d('shadowDy'),
+      depthColor: Color(j['depthColor']),
+      depth: d('depth'),
+      depthAngle: d('depthAngle'),
+      bgColor: oc('bgColor'),
+      bgPadding: d('bgPadding'),
+      bgRadius: d('bgRadius'),
+      shape: ShapeKind.values[j['shape']],
+      width: d('width'),
+      height: d('height'),
+      cornerRadius: d('cornerRadius'),
+      fill: j['fill'],
+      imageId: j['imageId'],
+      imageWidth: d('imageWidth'),
       strokes: [for (final s in j['strokes']) Stroke.fromJson(s)],
     );
   }
@@ -213,10 +301,20 @@ class Adjust {
   double filterStrength = 1;
 
   Map<String, dynamic> toJson() => {
-        'brightness': brightness, 'contrast': contrast, 'saturation': saturation, 'hue': hue,
-        'warmth': warmth, 'tint': tint, 'blur': blur, 'vignette': vignette, 'noise': noise, 'stripes': stripes, 'stripeSpacing': stripeSpacing,
-        'filter': filter, 'filterStrength': filterStrength,
-      };
+    'brightness': brightness,
+    'contrast': contrast,
+    'saturation': saturation,
+    'hue': hue,
+    'warmth': warmth,
+    'tint': tint,
+    'blur': blur,
+    'vignette': vignette,
+    'noise': noise,
+    'stripes': stripes,
+    'stripeSpacing': stripeSpacing,
+    'filter': filter,
+    'filterStrength': filterStrength,
+  };
 
   static Adjust fromJson(Map<String, dynamic> j) {
     double d(String k, [double def = 0]) => (j[k] as num?)?.toDouble() ?? def;
@@ -251,24 +349,40 @@ class Doc {
   Doc(this.width, this.height, {this.bgColor = const Color(0xFFFFFFFF), this.bgGradientEnd, this.bgImageId});
 
   Map<String, dynamic> toJson() => {
-        'width': width, 'height': height, 'bgColor': _c(bgColor),
-        'bgGradientEnd': bgGradientEnd == null ? null : _c(bgGradientEnd!),
-        'bgImageId': bgImageId, 'bgFlipX': bgFlipX, 'bgFlipY': bgFlipY,
-        'adjust': adjust.toJson(), 'borderColor': _c(borderColor), 'borderWidth': borderWidth,
-        'layers': [for (final l in layers) l.toJson()],
-      };
+    'width': width,
+    'height': height,
+    'bgColor': _c(bgColor),
+    'bgGradientEnd': bgGradientEnd == null ? null : _c(bgGradientEnd!),
+    'bgImageId': bgImageId,
+    'bgFlipX': bgFlipX,
+    'bgFlipY': bgFlipY,
+    'adjust': adjust.toJson(),
+    'borderColor': _c(borderColor),
+    'borderWidth': borderWidth,
+    'layers': [for (final l in layers) l.toJson()],
+  };
 
-  factory Doc.fromJson(Map<String, dynamic> j) => Doc((j['width'] as num).toDouble(), (j['height'] as num).toDouble(),
-      bgColor: Color(j['bgColor']),
-      bgGradientEnd: j['bgGradientEnd'] == null ? null : Color(j['bgGradientEnd']),
-      bgImageId: j['bgImageId'])
-    ..bgFlipX = j['bgFlipX']
-    ..bgFlipY = j['bgFlipY']
-    ..adjust = Adjust.fromJson(j['adjust'])
-    ..borderColor = Color(j['borderColor'])
-    ..borderWidth = (j['borderWidth'] as num).toDouble()
-    ..layers = [for (final l in j['layers']) Layer.fromJson(l)];
+  factory Doc.fromJson(Map<String, dynamic> j) =>
+      Doc(
+          (j['width'] as num).toDouble(),
+          (j['height'] as num).toDouble(),
+          bgColor: Color(j['bgColor']),
+          bgGradientEnd: j['bgGradientEnd'] == null ? null : Color(j['bgGradientEnd']),
+          bgImageId: j['bgImageId'],
+        )
+        ..bgFlipX = j['bgFlipX']
+        ..bgFlipY = j['bgFlipY']
+        ..adjust = Adjust.fromJson(j['adjust'])
+        ..borderColor = Color(j['borderColor'])
+        ..borderWidth = (j['borderWidth'] as num).toDouble()
+        ..layers = [for (final l in j['layers']) Layer.fromJson(l)];
 
   /// All image ids this document references (for saving projects).
-  Set<String> get imageIds => {if (bgImageId != null) bgImageId!, for (final l in layers) if (l.imageId != null) l.imageId!, for (final l in layers) if (l.textureId != null) l.textureId!};
+  Set<String> get imageIds => {
+    if (bgImageId != null) bgImageId!,
+    for (final l in layers)
+      if (l.imageId != null) l.imageId!,
+    for (final l in layers)
+      if (l.textureId != null) l.textureId!,
+  };
 }

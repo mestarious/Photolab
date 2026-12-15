@@ -18,16 +18,16 @@ class PhotolabApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Photolab',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          brightness: Brightness.dark,
-          colorSchemeSeed: const Color(0xFF00BCD4),
-          scaffoldBackgroundColor: const Color(0xFF1A1D21),
-          appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF1F2328)),
-        ),
-        home: const HomeScreen(),
-      );
+    title: 'Photolab',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      colorSchemeSeed: const Color(0xFF00BCD4),
+      scaffoldBackgroundColor: const Color(0xFF1A1D21),
+      appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF1F2328)),
+    ),
+    home: const HomeScreen(),
+  );
 }
 
 class HomeScreen extends StatefulWidget {
@@ -59,22 +59,29 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Doc _defaultDoc(Size s) {
     final d = Doc(s.width, s.height, bgColor: const Color(0xFFB5BF84), bgGradientEnd: const Color(0xFF3E6467));
-    d.layers.add(Layer(kind: LayerKind.text, text: 'New Text', font: 'Raleway', x: s.width / 2, y: s.height / 2, fontSize: s.width / 9));
+    d.layers.add(
+      Layer(kind: LayerKind.text, text: 'New Text', font: 'Raleway', x: s.width / 2, y: s.height / 2, fontSize: s.width / 9),
+    );
     return d;
   }
 
   Future<void> _newCanvas() async {
     final s = await showModalBottomSheet<Size>(
       context: context,
-      builder: (ctx) => ListView(shrinkWrap: true, children: [
-        const ListTile(title: Text('Canvas size', style: TextStyle(fontWeight: FontWeight.bold))),
-        for (final e in canvasPresets.entries)
-          ListTile(
-            title: Text(e.key),
-            trailing: Text('${e.value.width.round()} × ${e.value.height.round()}'),
-            onTap: () => Navigator.pop(ctx, e.value),
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        children: [
+          const ListTile(
+            title: Text('Canvas size', style: TextStyle(fontWeight: FontWeight.bold)),
           ),
-      ]),
+          for (final e in canvasPresets.entries)
+            ListTile(
+              title: Text(e.key),
+              trailing: Text('${e.value.width.round()} × ${e.value.height.round()}'),
+              onTap: () => Navigator.pop(ctx, e.value),
+            ),
+        ],
+      ),
     );
     if (s != null) _open(_defaultDoc(s));
   }
@@ -106,22 +113,24 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _action(IconData i, String label, VoidCallback onTap) => Expanded(
-        child: Card(
-          color: const Color(0xFF262B31),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 18),
-              child: Column(children: [
-                Icon(i, size: 32, color: Colors.cyanAccent),
-                const SizedBox(height: 6),
-                Text(label, textAlign: TextAlign.center),
-              ]),
-            ),
+    child: Card(
+      color: const Color(0xFF262B31),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          child: Column(
+            children: [
+              Icon(i, size: 32, color: Colors.cyanAccent),
+              const SizedBox(height: 6),
+              Text(label, textAlign: TextAlign.center),
+            ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -140,62 +149,72 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: _refresh,
-        child: ListView(padding: const EdgeInsets.all(12), children: [
-          Row(children: [
-            _action(Icons.add_box_outlined, 'New canvas', _newCanvas),
-            _action(Icons.photo_library_outlined, 'Edit photo', () => _photo(ImageSource.gallery)),
-            _action(Icons.photo_camera_outlined, 'Camera', () => _photo(ImageSource.camera)),
-          ]),
-          Row(children: [
-            _action(Icons.history, 'Recover autosave', _recover),
-            _action(Icons.file_open_outlined, 'Open .plab file', _openFile),
-          ]),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(4, 20, 4, 8),
-            child: Text('My projects', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          ),
-          if (projects.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('No saved projects yet. Use the save button in the editor.', textAlign: TextAlign.center),
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Row(
+              children: [
+                _action(Icons.add_box_outlined, 'New canvas', _newCanvas),
+                _action(Icons.photo_library_outlined, 'Edit photo', () => _photo(ImageSource.gallery)),
+                _action(Icons.photo_camera_outlined, 'Camera', () => _photo(ImageSource.camera)),
+              ],
             ),
-          GridView.count(
-            crossAxisCount: 3,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            children: [
-              for (final p in projects)
-                GestureDetector(
-                  onTap: () async => _open(await loadProject(p.id), id: p.id),
-                  onLongPress: () async {
-                    final ok = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Delete project?'),
-                        actions: [
-                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
-                        ],
+            Row(
+              children: [
+                _action(Icons.history, 'Recover autosave', _recover),
+                _action(Icons.file_open_outlined, 'Open .plab file', _openFile),
+              ],
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 20, 4, 8),
+              child: Text('My projects', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            ),
+            if (projects.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No saved projects yet. Use the save button in the editor.', textAlign: TextAlign.center),
+              ),
+            GridView.count(
+              crossAxisCount: 3,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              children: [
+                for (final p in projects)
+                  GestureDetector(
+                    onTap: () async => _open(await loadProject(p.id), id: p.id),
+                    onLongPress: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Delete project?'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                          ],
+                        ),
+                      );
+                      if (ok == true) {
+                        await deleteProject(p.id);
+                        _refresh();
+                      }
+                    },
+                    // Image.memory, not Image.file: the file cache would show stale thumbnails after re-saving.
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        color: const Color(0xFF262B31),
+                        child: p.thumb.existsSync()
+                            ? Image.memory(p.thumb.readAsBytesSync(), fit: BoxFit.cover)
+                            : const Icon(Icons.image),
                       ),
-                    );
-                    if (ok == true) {
-                      await deleteProject(p.id);
-                      _refresh();
-                    }
-                  },
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      color: const Color(0xFF262B31),
-                      child: p.thumb.existsSync() ? Image.file(p.thumb, fit: BoxFit.cover) : const Icon(Icons.image),
                     ),
                   ),
-                ),
-            ],
-          ),
-        ]),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

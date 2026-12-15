@@ -12,24 +12,24 @@ import 'package:photolab/storage.dart';
 import 'package:photolab/tools.dart';
 
 Layer fancyText() => Layer(
-      kind: LayerKind.text,
-      text: 'Hello\nWorld',
-      font: '',
-      x: 200,
-      y: 200,
-      strokeWidth: 3,
-      shadowBlur: 6,
-      shadowDx: 4,
-      depth: 8,
-      gradientEnd: Colors.red,
-      innerBlur: 4,
-      innerDx: 2,
-      emboss: .5,
-      floorShadow: .5,
-      reflection: .4,
-      bgColor: Colors.black26,
-      persp: [.1, 0, -.1, 0, 0, 0, 0, 0],
-    );
+  kind: LayerKind.text,
+  text: 'Hello\nWorld',
+  font: '',
+  x: 200,
+  y: 200,
+  strokeWidth: 3,
+  shadowBlur: 6,
+  shadowDx: 4,
+  depth: 8,
+  gradientEnd: Colors.red,
+  innerBlur: 4,
+  innerDx: 2,
+  emboss: .5,
+  floorShadow: .5,
+  reflection: .4,
+  bgColor: Colors.black26,
+  persp: [.1, 0, -.1, 0, 0, 0, 0, 0],
+);
 
 void main() {
   setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
@@ -41,14 +41,22 @@ void main() {
       ..layers = [
         fancyText()..curve = 40,
         Layer(kind: LayerKind.shape, shape: ShapeKind.bezier),
-        Layer(kind: LayerKind.drawing, strokes: [Stroke([const Offset(1, 2), const Offset(3, 4)], Colors.red, 5, erase: true)]),
+        Layer(
+          kind: LayerKind.drawing,
+          strokes: [
+            Stroke([const Offset(1, 2), const Offset(3, 4)], Colors.red, 5, erase: true),
+          ],
+        ),
       ];
     final a = jsonEncode(d.toJson());
     expect(jsonEncode(Doc.fromJson(jsonDecode(a)).toJson()), a);
   });
 
   test('old project JSON without new fields still loads', () {
-    final j = Layer(kind: LayerKind.text).toJson()..remove('curve')..remove('persp')..remove('floorSkew');
+    final j = Layer(kind: LayerKind.text).toJson()
+      ..remove('curve')
+      ..remove('persp')
+      ..remove('floorSkew');
     final l = Layer.fromJson(j);
     expect(l.curve, 0);
     expect(l.persp, List.filled(8, 0.0));
@@ -114,9 +122,20 @@ void main() {
         fancyText(),
         fancyText()..curve = -60,
         for (final k in ShapeKind.values) Layer(kind: LayerKind.shape, shape: k, x: 100, y: 100, shadowBlur: 4, strokeWidth: 2),
-        Layer(kind: LayerKind.drawing, strokes: [Stroke([const Offset(1, 1), const Offset(50, 50)], Colors.red, 4)]),
+        Layer(
+          kind: LayerKind.drawing,
+          strokes: [
+            Stroke([const Offset(1, 1), const Offset(50, 50)], Colors.red, 4),
+          ],
+        ),
       ];
-    await t.pumpWidget(MaterialApp(home: Center(child: FittedBox(child: canvasView(d, selectedId: d.layers.first.id)))));
+    await t.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: FittedBox(child: canvasView(d, selectedId: d.layers.first.id)),
+        ),
+      ),
+    );
     expect(t.takeException(), isNull);
   });
 
@@ -130,15 +149,54 @@ void main() {
         Layer(kind: LayerKind.shape, shape: ShapeKind.bezier, x: 300, y: 300),
         Layer(kind: LayerKind.image, imageId: 'missing', x: 700, y: 700),
       ];
-    await t.pumpWidget(MaterialApp(theme: ThemeData(brightness: Brightness.dark), home: EditorScreen(d)));
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(brightness: Brightness.dark),
+        home: EditorScreen(d),
+      ),
+    );
     await t.pump();
 
     // Panels that only need a tap (others open pickers/dialogs backed by the OS).
     const panelTools = {
-      'Size', 'Color', 'Gradient', 'Texture', 'Style', 'Align text', 'Spacing', 'Line spacing', 'Curve', 'Background',
-      'Stroke', 'Shadow', 'Inner shadow', 'Emboss', '3D text', '3D shadow', 'Reflection', 'Opacity', 'Rotate',
-      'Position', 'Align', 'Perspective', '3D rotate', 'Flip', 'Shape', 'Edit points', 'Filters', 'Stripes', 'Border',
-      'Brightness', 'Contrast', 'Hue', 'Saturation', 'Warmth', 'Tint', 'Blur', 'Vignette', 'Noise',
+      'Size',
+      'Color',
+      'Gradient',
+      'Texture',
+      'Style',
+      'Align text',
+      'Spacing',
+      'Line spacing',
+      'Curve',
+      'Background',
+      'Stroke',
+      'Shadow',
+      'Inner shadow',
+      'Emboss',
+      '3D text',
+      '3D shadow',
+      'Reflection',
+      'Opacity',
+      'Rotate',
+      'Position',
+      'Align',
+      'Perspective',
+      '3D rotate',
+      'Flip',
+      'Shape',
+      'Edit points',
+      'Filters',
+      'Stripes',
+      'Border',
+      'Brightness',
+      'Contrast',
+      'Hue',
+      'Saturation',
+      'Warmth',
+      'Tint',
+      'Blur',
+      'Vignette',
+      'Noise',
     };
 
     Future<void> tapAll() async {
@@ -156,7 +214,11 @@ void main() {
     for (final layer in d.layers) {
       await t.tap(find.byIcon(Icons.layers));
       await t.pumpAndSettle();
-      final title = layer.kind == LayerKind.text ? 'New Text' : layer.kind == LayerKind.shape ? 'Shape: bezier' : 'Image';
+      final title = layer.kind == LayerKind.text
+          ? 'New Text'
+          : layer.kind == LayerKind.shape
+          ? 'Shape: bezier'
+          : 'Image';
       await t.tap(find.text(title).last);
       await t.pumpAndSettle();
       await tapAll();

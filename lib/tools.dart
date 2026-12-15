@@ -78,6 +78,34 @@ Uint8List brush(Uint8List px, Uint8List orig, int w, int h, List<double> pts, do
   return out;
 }
 
+// ---------- Background-isolate wrappers ----------
+// Top-level on purpose: a closure created inside a State method can drag the State
+// (and its BuildContext) into the isolate message, which throws "object is unsendable".
+
+Future<(Uint8List, int, int)> decodeRgba(Uint8List bytes, int maxSide) => Isolate.run(() {
+      var im = img.decodeImage(bytes)!;
+      if (im.width > maxSide || im.height > maxSide) {
+        im = im.width > im.height ? img.copyResize(im, width: maxSide) : img.copyResize(im, height: maxSide);
+      }
+      im = im.convert(numChannels: 4);
+      // Own copy: getBytes may return a view, and later code uses .buffer directly.
+      return (Uint8List.fromList(im.getBytes(order: img.ChannelOrder.rgba)), im.width, im.height);
+    });
+
+Future<Uint8List> rgbaToPng(Uint8List px, int w, int h) => Isolate.run(() =>
+    img.encodePng(img.Image.fromBytes(width: w, height: h, bytes: px.buffer, numChannels: 4, order: img.ChannelOrder.rgba)));
+
+Future<Uint8List> magicEraseAsync(Uint8List px, int w, int h, int x, int y, double tol) =>
+    Isolate.run(() => magicErase(px, w, h, x, y, tol));
+
+Future<Uint8List> autoEraseAsync(Uint8List px, int w, int h, double tol) => Isolate.run(() => autoErase(px, w, h, tol));
+
+Future<Uint8List> brushAsync(Uint8List px, Uint8List orig, int w, int h, List<double> pts, double r, bool restore) =>
+    Isolate.run(() => brush(px, orig, w, h, pts, r, restore));
+
+Future<Uint8List> rotatePng90(Uint8List bytes) =>
+    Isolate.run(() => img.encodePng(img.copyRotate(img.decodeImage(bytes)!, angle: 90), level: 1));
+
 // ---------- Background eraser screen ----------
 
 enum EraseMode { magic, erase, restore, move }
@@ -107,14 +135,7 @@ class _EraserScreenState extends State<EraserScreen> {
   }
 
   Future<void> _init() async {
-    final decoded = await Isolate.run(() {
-      var im = img.decodeImage(widget.bytes)!;
-      if (im.width > 1500 || im.height > 1500) {
-        im = im.width > im.height ? img.copyResize(im, width: 1500) : img.copyResize(im, height: 1500);
-      }
-      im = im.convert(numChannels: 4);
-      return (im.getBytes(order: img.ChannelOrder.rgba), im.width, im.height);
-    });
+    final decoded = await decodeRgba(widget.bytes, 1500);
     orig = decoded.$1;
     cur = orig;
     w = decoded.$2;
@@ -145,22 +166,23 @@ class _EraserScreenState extends State<EraserScreen> {
     if (mode != EraseMode.magic) return;
     final x = p.dx.round().clamp(0, w - 1), y = p.dy.round().clamp(0, h - 1);
     final ww = w, hh = h, t = tol;
-    _apply((px) => Isolate.run(() => magicErase(px, ww, hh, x, y, t)));
+    _apply((px) => magicEraseAsync(px, ww, hh, x, y, t));
   }
 
   void _strokeEnd() {
     if (trail.isEmpty) return;
-    final pts = [for (final o in trail) ...[o.dx, o.dy]];
+    final pts = [
+      for (final o in trail) ...[o.dx, o.dy],
+    ];
     trail.clear();
     final ww = w, hh = h, r = size, restore = mode == EraseMode.restore, o = orig;
-    _apply((px) => Isolate.run(() => brush(px, o, ww, hh, pts, r, restore)));
+    _apply((px) => brushAsync(px, o, ww, hh, pts, r, restore));
   }
 
   Future<void> _done() async {
     setState(() => busy = true);
     final px = cur, ww = w, hh = h;
-    final png = await Isolate.run(() =>
-        img.encodePng(img.Image.fromBytes(width: ww, height: hh, bytes: px.buffer, numChannels: 4, order: img.ChannelOrder.rgba)));
+    final png = await rgbaToPng(px, ww, hh);
     if (mounted) Navigator.pop(context, png);
   }
 
@@ -183,78 +205,80 @@ class _EraserScreenState extends State<EraserScreen> {
           IconButton(icon: const Icon(Icons.check), onPressed: busy || view == null ? null : _done),
         ],
       ),
-      body: Column(children: [
-        Expanded(
-          child: Stack(children: [
-            if (view != null)
-              InteractiveViewer(
-                maxScale: 8,
-                panEnabled: mode == EraseMode.move,
-                scaleEnabled: mode == EraseMode.move,
-                child: Center(
-                  child: FittedBox(
-                    child: GestureDetector(
-                      onTapUp: (d) => _tap(d.localPosition),
-                      onPanStart: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
-                      onPanUpdate: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
-                      onPanEnd: drawing ? (_) => _strokeEnd() : null,
-                      child: SizedBox(
-                        width: w.toDouble(),
-                        height: h.toDouble(),
-                        child: CustomPaint(
-                          foregroundPainter: _TrailPainter(trail, size, mode == EraseMode.restore),
-                          child: RawImage(image: view),
+      body: Column(
+        children: [
+          Expanded(
+            child: Stack(
+              children: [
+                if (view != null)
+                  InteractiveViewer(
+                    maxScale: 8,
+                    panEnabled: mode == EraseMode.move,
+                    scaleEnabled: mode == EraseMode.move,
+                    child: Center(
+                      child: FittedBox(
+                        child: GestureDetector(
+                          onTapUp: (d) => _tap(d.localPosition),
+                          onPanStart: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
+                          onPanUpdate: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
+                          onPanEnd: drawing ? (_) => _strokeEnd() : null,
+                          child: SizedBox(
+                            width: w.toDouble(),
+                            height: h.toDouble(),
+                            child: CustomPaint(
+                              foregroundPainter: _TrailPainter(trail, size, mode == EraseMode.restore),
+                              child: RawImage(image: view),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            if (busy) const Center(child: CircularProgressIndicator()),
-          ]),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(children: [
-            Text(mode == EraseMode.magic ? 'Tolerance' : 'Brush size'),
-            Expanded(
-              child: mode == EraseMode.magic
-                  ? Slider(value: tol, min: 5, max: 200, onChanged: (v) => setState(() => tol = v))
-                  : Slider(value: size, min: 3, max: 150, onChanged: (v) => setState(() => size = v)),
+                if (busy) const Center(child: CircularProgressIndicator()),
+              ],
             ),
-          ]),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
-          child: Row(children: [
-            _btn(Icons.auto_awesome, 'Auto', () {
-              final ww = w, hh = h, t = tol;
-              _apply((px) => Isolate.run(() => autoErase(px, ww, hh, t)));
-            }),
-            _mode(Icons.auto_fix_high, 'Magic', EraseMode.magic),
-            _mode(Icons.cleaning_services, 'Erase', EraseMode.erase),
-            _mode(Icons.brush, 'Restore', EraseMode.restore),
-            _mode(Icons.zoom_in, 'Zoom', EraseMode.move),
-            _btn(Icons.restart_alt, 'Reset', () => _apply((_) async => orig)),
-          ]),
-        ),
-      ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Text(mode == EraseMode.magic ? 'Tolerance' : 'Brush size'),
+                Expanded(
+                  child: mode == EraseMode.magic
+                      ? Slider(value: tol, min: 5, max: 200, onChanged: (v) => setState(() => tol = v))
+                      : Slider(value: size, min: 3, max: 150, onChanged: (v) => setState(() => size = v)),
+                ),
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+            child: Row(
+              children: [
+                _btn(Icons.auto_awesome, 'Auto', () {
+                  final ww = w, hh = h, t = tol;
+                  _apply((px) => autoEraseAsync(px, ww, hh, t));
+                }),
+                _mode(Icons.auto_fix_high, 'Magic', EraseMode.magic),
+                _mode(Icons.cleaning_services, 'Erase', EraseMode.erase),
+                _mode(Icons.brush, 'Restore', EraseMode.restore),
+                _mode(Icons.zoom_in, 'Zoom', EraseMode.move),
+                _btn(Icons.restart_alt, 'Reset', () => _apply((_) async => orig)),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _mode(IconData i, String label, EraseMode m) =>
-      _btn(i, label, () => setState(() => mode = m), active: mode == m);
+  Widget _mode(IconData i, String label, EraseMode m) => _btn(i, label, () => setState(() => mode = m), active: mode == m);
 
   Widget _btn(IconData i, String label, VoidCallback onTap, {bool active = false}) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: ChoiceChip(
-          avatar: Icon(i, size: 18),
-          label: Text(label),
-          selected: active,
-          onSelected: busy ? null : (_) => onTap(),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    child: ChoiceChip(avatar: Icon(i, size: 18), label: Text(label), selected: active, onSelected: busy ? null : (_) => onTap()),
+  );
 }
 
 class _TrailPainter extends CustomPainter {
@@ -288,60 +312,76 @@ class CropScreen extends StatefulWidget {
 class _CropScreenState extends State<CropScreen> {
   final ctrl = CropController();
   bool busy = false;
-  static const ratios = {'Free': null, '1:1': 1.0, '4:5': .8, '3:4': .75, '9:16': 9 / 16, '16:9': 16 / 9, '4:3': 4 / 3, '2:3': 2 / 3};
+  static const ratios = {
+    'Free': null,
+    '1:1': 1.0,
+    '4:5': .8,
+    '3:4': .75,
+    '9:16': 9 / 16,
+    '16:9': 16 / 9,
+    '4:3': 4 / 3,
+    '2:3': 2 / 3,
+  };
   String ratio = 'Free';
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Crop'), actions: [
-        IconButton(
-          icon: const Icon(Icons.check),
-          onPressed: busy
-              ? null
-              : () {
-                  setState(() => busy = true);
-                  ctrl.crop();
-                },
-        ),
-      ]),
-      body: Column(children: [
-        Expanded(
-          child: Crop(
-            image: widget.bytes,
-            controller: ctrl,
-            baseColor: Colors.black,
-            onCropped: (r) {
-              if (!mounted) return;
-              switch (r) {
-                case CropSuccess(:final croppedImage):
-                  Navigator.pop(context, croppedImage);
-                case CropFailure():
-                  setState(() => busy = false);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Crop failed')));
-              }
-            },
+      appBar: AppBar(
+        title: const Text('Crop'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.check),
+            onPressed: busy
+                ? null
+                : () {
+                    setState(() => busy = true);
+                    ctrl.crop();
+                  },
           ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.all(8),
-          child: Row(children: [
-            for (final e in ratios.entries)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: ChoiceChip(
-                  label: Text(e.key),
-                  selected: ratio == e.key,
-                  onSelected: (_) => setState(() {
-                    ratio = e.key;
-                    ctrl.aspectRatio = e.value;
-                  }),
-                ),
-              ),
-          ]),
-        ),
-      ]),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Crop(
+              image: widget.bytes,
+              controller: ctrl,
+              baseColor: Colors.black,
+              onCropped: (r) {
+                if (!mounted) return;
+                switch (r) {
+                  case CropSuccess(:final croppedImage):
+                    Navigator.pop(context, croppedImage);
+                  case CropFailure():
+                    setState(() => busy = false);
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Crop failed')));
+                }
+              },
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                for (final e in ratios.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(
+                      label: Text(e.key),
+                      selected: ratio == e.key,
+                      onSelected: (_) => setState(() {
+                        ratio = e.key;
+                        ctrl.aspectRatio = e.value;
+                      }),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
