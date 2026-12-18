@@ -1,11 +1,14 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'editor.dart';
 import 'models.dart';
 import 'presets.dart';
 import 'storage.dart';
+
+const _privacyPolicyUrl = 'https://mestarious.github.io/Catcut-Privacy-Policy/photo-editor-360/';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -139,10 +142,20 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Photo Editor 360', style: TextStyle(fontWeight: FontWeight.bold)),
         actions: [
           PopupMenuButton<String>(
-            onSelected: (v) => v == 'recover' ? _recover() : _openFile(),
+            onSelected: (v) {
+              switch (v) {
+                case 'recover':
+                  _recover();
+                case 'open':
+                  _openFile();
+                case 'privacy':
+                  launchUrl(Uri.parse(_privacyPolicyUrl), mode: LaunchMode.externalApplication);
+              }
+            },
             itemBuilder: (_) => const [
               PopupMenuItem(value: 'recover', child: Text('Recover autosave')),
               PopupMenuItem(value: 'open', child: Text('Open project file (.plab)')),
+              PopupMenuItem(value: 'privacy', child: Text('Privacy policy')),
             ],
           ),
         ],
