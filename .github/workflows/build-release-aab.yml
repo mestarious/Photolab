@@ -45,6 +45,11 @@ jobs:
       - run: flutter test
       - run: flutter build appbundle --release
 
+      - name: Show SDK levels in the merged manifest
+        run: |
+          f=$(find build/app/intermediates -path '*release*' -name AndroidManifest.xml | xargs grep -l "uses-sdk" | head -1)
+          echo "$f"; grep -A3 "<uses-sdk" "$f"; grep -o 'android:versionCode="[0-9]*"' "$f" | head -1
+
       - name: Check it is signed with the upload key
         run: |
           aab=build/app/outputs/bundle/release/app-release.aab
