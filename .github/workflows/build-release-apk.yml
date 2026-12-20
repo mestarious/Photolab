@@ -1,0 +1,75 @@
+name: Build signed release APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Write upload key from secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.STORE_PASSWORD }}
+        run: |
+          missing=""
+          [ -z "$KEYSTORE_BASE64" ] && missing="$missing KEYSTORE_BASE64"
+          [ -z "$STORE_PASSWORD" ] && missing="$missing KEYSTORE_PASSWORD"
+          if [ -n "$missing" ]; then echo "::error::Missing repo secrets:$missing"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyPassword=$KEY_PASSWORD"
+            echo "keyAlias=${KEY_ALIAS:-upload}"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - name: Check it is signed with the upload key
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          signer=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk" | tee certs.txt
+          grep -qi "SHA-256 digest: 8aac7004d46e824bf176810cc6d35459fa044061f9872f894b75ec2b1efb9925" certs.txt \
+            || { echo "::error::APK is not signed with the Photo Editor 360 upload key"; exit 1; }
+
+      - name: Upload to release "release-apk"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          v=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          name="photo-editor-360-v${v%%+*}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "$name"
+          ls -l "$name"
+          notes="Signed release APK v$v from ${GITHUB_SHA::7} (run ${GITHUB_RUN_NUMBER})."
+          if gh release view release-apk >/dev/null 2>&1; then
+            gh release edit release-apk --notes "$notes" --prerelease
+          else
+            gh release create release-apk --target "$GITHUB_SHA" --title "Signed APK (latest)" --notes "$notes" --prerelease
+          fi
+          gh release upload release-apk "$name" --clobber
+
+      - name: Remove key files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties

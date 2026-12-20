@@ -48,3 +48,8 @@ app.*.map.json
 .widget_preview/
 /android/build/
 /screenshots/
+
+# Signing (never commit)
+/android/key.properties
+*.jks
+*.keystore
