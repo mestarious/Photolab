@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -13,6 +16,19 @@ const _privacyPolicyUrl = 'https://mestarious.github.io/Catcut-Privacy-Policy/ph
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   loadCustomFonts();
+  // Draw behind the status and navigation bars on every Android version, not just 15+.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.light,
+      systemNavigationBarContrastEnforced: false,
+    ),
+  );
   runApp(const PhotolabApp());
 }
 
@@ -137,6 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final side = math.max(12.0, (MediaQuery.sizeOf(context).width - 840) / 2);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Photo Editor 360', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -163,7 +180,8 @@ class _HomeScreenState extends State<HomeScreen> {
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
-          padding: const EdgeInsets.all(12),
+          // Keep clear of the gesture bar and cutouts, and cap the width on tablets.
+          padding: MediaQuery.paddingOf(context) + EdgeInsets.symmetric(horizontal: side, vertical: 12),
           children: [
             Row(
               children: [

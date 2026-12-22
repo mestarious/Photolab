@@ -139,101 +139,104 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('editor: every tab and panel opens without layout errors', (t) async {
-    t.view.physicalSize = const Size(1080, 2340);
-    t.view.devicePixelRatio = 2.75;
-    addTearDown(t.view.reset);
-    final d = Doc(1080, 1080)
-      ..layers = [
-        Layer(kind: LayerKind.text, text: 'New Text', font: '', x: 540, y: 540, fontSize: 120),
-        Layer(kind: LayerKind.shape, shape: ShapeKind.bezier, x: 300, y: 300),
-        Layer(kind: LayerKind.image, imageId: 'missing', x: 700, y: 700),
-      ];
-    await t.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(brightness: Brightness.dark),
-        home: EditorScreen(d),
-      ),
-    );
-    await t.pump();
+  // Phone portrait, phone landscape, tablet landscape: no layout may overflow after rotation.
+  for (final (screen, dpr) in [(const Size(1080, 2340), 2.75), (const Size(2340, 1080), 2.75), (const Size(2560, 1600), 2.0)]) {
+    testWidgets('editor: every tab and panel opens without layout errors at $screen', (t) async {
+      t.view.physicalSize = screen;
+      t.view.devicePixelRatio = dpr;
+      addTearDown(t.view.reset);
+      final d = Doc(1080, 1080)
+        ..layers = [
+          Layer(kind: LayerKind.text, text: 'New Text', font: '', x: 540, y: 540, fontSize: 120),
+          Layer(kind: LayerKind.shape, shape: ShapeKind.bezier, x: 300, y: 300),
+          Layer(kind: LayerKind.image, imageId: 'missing', x: 700, y: 700),
+        ];
+      await t.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(brightness: Brightness.dark),
+          home: EditorScreen(d),
+        ),
+      );
+      await t.pump();
 
-    // Panels that only need a tap (others open pickers/dialogs backed by the OS).
-    const panelTools = {
-      'Size',
-      'Color',
-      'Gradient',
-      'Texture',
-      'Style',
-      'Align text',
-      'Spacing',
-      'Line spacing',
-      'Curve',
-      'Background',
-      'Stroke',
-      'Shadow',
-      'Inner shadow',
-      'Emboss',
-      '3D text',
-      '3D shadow',
-      'Reflection',
-      'Opacity',
-      'Rotate',
-      'Position',
-      'Align',
-      'Perspective',
-      '3D rotate',
-      'Flip',
-      'Shape',
-      'Edit points',
-      'Filters',
-      'Stripes',
-      'Border',
-      'Brightness',
-      'Contrast',
-      'Hue',
-      'Saturation',
-      'Warmth',
-      'Tint',
-      'Blur',
-      'Vignette',
-      'Noise',
-    };
+      // Panels that only need a tap (others open pickers/dialogs backed by the OS).
+      const panelTools = {
+        'Size',
+        'Color',
+        'Gradient',
+        'Texture',
+        'Style',
+        'Align text',
+        'Spacing',
+        'Line spacing',
+        'Curve',
+        'Background',
+        'Stroke',
+        'Shadow',
+        'Inner shadow',
+        'Emboss',
+        '3D text',
+        '3D shadow',
+        'Reflection',
+        'Opacity',
+        'Rotate',
+        'Position',
+        'Align',
+        'Perspective',
+        '3D rotate',
+        'Flip',
+        'Shape',
+        'Edit points',
+        'Filters',
+        'Stripes',
+        'Border',
+        'Brightness',
+        'Contrast',
+        'Hue',
+        'Saturation',
+        'Warmth',
+        'Tint',
+        'Blur',
+        'Vignette',
+        'Noise',
+      };
 
-    Future<void> tapAll() async {
-      final strip = find.byType(ListView).last;
-      for (final label in panelTools) {
-        final f = find.descendant(of: strip, matching: find.text(label));
-        if (f.evaluate().isEmpty) continue;
-        await t.ensureVisible(f.first);
-        await t.tap(f.first);
-        await t.pump();
-        expect(t.takeException(), isNull, reason: label);
+      Future<void> tapAll() async {
+        final strip = find.byType(ListView).last;
+        for (final label in panelTools) {
+          final f = find.descendant(of: strip, matching: find.text(label));
+          if (f.evaluate().isEmpty) continue;
+          await t.ensureVisible(f.first);
+          await t.tap(f.first);
+          await t.pump();
+          expect(t.takeException(), isNull, reason: label);
+        }
       }
-    }
 
-    for (final layer in d.layers) {
-      await t.tap(find.byIcon(Icons.layers));
-      await t.pumpAndSettle();
-      final title = layer.kind == LayerKind.text
-          ? 'New Text'
-          : layer.kind == LayerKind.shape
-          ? 'Shape: bezier'
-          : 'Image';
-      await t.tap(find.text(title).last);
-      await t.pumpAndSettle();
-      await tapAll();
-    }
-    for (final icon in [Icons.style, Icons.wallpaper, Icons.auto_fix_normal]) {
-      await t.tap(find.byIcon(icon));
-      await t.pump();
-      await tapAll();
-    }
-    // Undo all the way back.
-    while (find.byIcon(Icons.undo).evaluate().isNotEmpty &&
-        t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo)).onPressed != null) {
-      await t.tap(find.byIcon(Icons.undo));
-      await t.pump();
-    }
-    expect(t.takeException(), isNull);
-  });
+      for (final layer in d.layers) {
+        await t.tap(find.byTooltip('Layers'));
+        await t.pumpAndSettle();
+        final title = layer.kind == LayerKind.text
+            ? 'New Text'
+            : layer.kind == LayerKind.shape
+            ? 'Shape: bezier'
+            : 'Image';
+        await t.tap(find.text(title).last);
+        await t.pumpAndSettle();
+        await tapAll();
+      }
+      for (final icon in [Icons.style, Icons.wallpaper, Icons.auto_fix_normal]) {
+        await t.tap(find.byIcon(icon));
+        await t.pump();
+        await tapAll();
+      }
+      // Undo all the way back.
+      while (find.byIcon(Icons.undo).evaluate().isNotEmpty &&
+          t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.undo)).onPressed != null) {
+        await t.tap(find.byIcon(Icons.undo));
+        await t.pump();
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
 }

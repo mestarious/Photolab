@@ -313,30 +313,32 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> pickShape() async {
     final k = await showModalBottomSheet<ShapeKind>(
       context: context,
-      builder: (ctx) => GridView.count(
-        crossAxisCount: 4,
-        padding: const EdgeInsets.all(12),
-        shrinkWrap: true,
-        children: [
-          for (final k in ShapeKind.values)
-            InkWell(
-              onTap: () => Navigator.pop(ctx, k),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: CustomPaint(
-                  painter: ShapePainter(
-                    Layer(
-                      kind: LayerKind.shape,
-                      shape: k,
-                      color: Colors.white70,
-                      fill: !isOpenShape(k),
-                      strokeWidth: isOpenShape(k) ? 3 : 0,
+      builder: (ctx) => SafeArea(
+        child: GridView.count(
+          crossAxisCount: 4,
+          padding: const EdgeInsets.all(12),
+          shrinkWrap: true,
+          children: [
+            for (final k in ShapeKind.values)
+              InkWell(
+                onTap: () => Navigator.pop(ctx, k),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: CustomPaint(
+                    painter: ShapePainter(
+                      Layer(
+                        kind: LayerKind.shape,
+                        shape: k,
+                        color: Colors.white70,
+                        fill: !isOpenShape(k),
+                        strokeWidth: isOpenShape(k) ? 3 : 0,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
     if (k != null) addShape(k);
@@ -1483,57 +1485,59 @@ class _EditorScreenState extends State<EditorScreen> {
             LayerKind.image => 'Image',
             LayerKind.drawing => 'Drawing',
           };
-          return ReorderableListView(
-            header: const ListTile(title: Text('Layers (top first) — drag to reorder')),
-            onReorderItem: (a, b) {
-              final l = items.removeAt(a);
-              items.insert(b, l);
-              doc.layers = items.reversed.toList();
-              commit();
-              set(() {});
-            },
-            children: [
-              for (final l in items)
-                ListTile(
-                  key: ValueKey(l.id),
-                  selected: l.id == selId,
-                  title: Text(label(l), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  onTap: () {
-                    select(l);
-                    Navigator.pop(ctx);
-                  },
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: Icon(l.visible ? Icons.visibility : Icons.visibility_off),
-                        onPressed: () {
-                          l.visible = !l.visible;
-                          commit();
-                          set(() {});
-                        },
-                      ),
-                      IconButton(
-                        icon: Icon(l.locked ? Icons.lock : Icons.lock_open),
-                        onPressed: () {
-                          l.locked = !l.locked;
-                          commit();
-                          set(() {});
-                        },
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () {
-                          doc.layers.remove(l);
-                          if (selId == l.id) selId = null;
-                          commit();
-                          set(() {});
-                        },
-                      ),
-                    ],
+          return SafeArea(
+            child: ReorderableListView(
+              header: const ListTile(title: Text('Layers (top first) — drag to reorder')),
+              onReorderItem: (a, b) {
+                final l = items.removeAt(a);
+                items.insert(b, l);
+                doc.layers = items.reversed.toList();
+                commit();
+                set(() {});
+              },
+              children: [
+                for (final l in items)
+                  ListTile(
+                    key: ValueKey(l.id),
+                    selected: l.id == selId,
+                    title: Text(label(l), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: () {
+                      select(l);
+                      Navigator.pop(ctx);
+                    },
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: Icon(l.visible ? Icons.visibility : Icons.visibility_off),
+                          onPressed: () {
+                            l.visible = !l.visible;
+                            commit();
+                            set(() {});
+                          },
+                        ),
+                        IconButton(
+                          icon: Icon(l.locked ? Icons.lock : Icons.lock_open),
+                          onPressed: () {
+                            l.locked = !l.locked;
+                            commit();
+                            set(() {});
+                          },
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          onPressed: () {
+                            doc.layers.remove(l);
+                            if (selId == l.id) selId = null;
+                            commit();
+                            set(() {});
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           );
         },
       ),
@@ -1648,8 +1652,10 @@ class _EditorScreenState extends State<EditorScreen> {
         backgroundColor: Colors.black,
         body: GestureDetector(
           onTap: () => setState(() => fullscreen = false),
-          child: Center(
-            child: FittedBox(child: IgnorePointer(child: canvasView(doc))),
+          child: SafeArea(
+            child: Center(
+              child: FittedBox(child: IgnorePointer(child: canvasView(doc))),
+            ),
           ),
         ),
       );
@@ -1723,43 +1729,51 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ),
         ),
-        body: Column(
-          children: [
-            Expanded(child: canvasArea()),
-            if (body != null)
-              Container(
-                color: const Color(0xFF262B31),
-                padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
-                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .3),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: IconButton(
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.keyboard_arrow_down),
-                          onPressed: () => setState(() {
-                            panel = null;
-                            if (drawing) {
-                              drawing = false;
-                              commit();
-                            }
-                          }),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Expanded(child: canvasArea()),
+              if (body != null)
+                Container(
+                  color: const Color(0xFF262B31),
+                  padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
+                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .3),
+                  child: SingleChildScrollView(
+                    // Sliders stay a usable width on tablets instead of stretching edge to edge.
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 720),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: IconButton(
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(Icons.keyboard_arrow_down),
+                                onPressed: () => setState(() {
+                                  panel = null;
+                                  if (drawing) {
+                                    drawing = false;
+                                    commit();
+                                  }
+                                }),
+                              ),
+                            ),
+                            body,
+                          ],
                         ),
                       ),
-                      body,
-                    ],
+                    ),
                   ),
                 ),
+              Container(
+                color: const Color(0xFF1F2328),
+                height: 76,
+                child: ListView(scrollDirection: Axis.horizontal, children: stripFor()),
               ),
-            Container(
-              color: const Color(0xFF1F2328),
-              height: 76,
-              child: ListView(scrollDirection: Axis.horizontal, children: stripFor()),
-            ),
-          ],
+            ],
+          ),
         ),
         bottomNavigationBar: NavigationBar(
           height: 62,
