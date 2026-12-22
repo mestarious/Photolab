@@ -1,15 +1,36 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:photolab/editor.dart';
+import 'package:photolab/main.dart';
 import 'package:photolab/models.dart';
 import 'package:photolab/presets.dart';
 import 'package:photolab/render.dart';
 import 'package:photolab/storage.dart';
 import 'package:photolab/tools.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
+
+final tmp = Directory.systemTemp.createTempSync('photolab');
+
+class FakePaths extends PathProviderPlatform with MockPlatformInterfaceMixin {
+  @override
+  Future<String?> getApplicationDocumentsPath() async => tmp.path;
+  @override
+  Future<String?> getTemporaryPath() async => tmp.path;
+}
+
+Future<Uint8List> pngOf(int w, int h) async {
+  final r = ui.PictureRecorder();
+  Canvas(r).drawColor(Colors.red, BlendMode.src);
+  final im = await r.endRecording().toImage(w, h);
+  return (await im.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+}
 
 Layer fancyText() => Layer(
   kind: LayerKind.text,
@@ -32,7 +53,128 @@ Layer fancyText() => Layer(
 );
 
 void main() {
-  setUpAll(() => GoogleFonts.config.allowRuntimeFetching = false);
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    PathProviderPlatform.instance = FakePaths();
+  });
+  tearDownAll(() => tmp.deleteSync(recursive: true));
+
+  test('custom ratio gives a usable canvas', () {
+    expect(sizeForRatio(5, 7), const Size(1080, 1512));
+    expect(sizeForRatio(16, 9), const Size(1920, 1080));
+    final wide = sizeForRatio(10, 1);
+    expect(wide, const Size(4096, 410)); // long side capped
+    expect(validCanvas(sizeForRatio(1000, 1).width, sizeForRatio(1000, 1).height), isFalse);
+  });
+
+  test('erased pixels have no color left in the preview', () {
+    expect(premultiply(Uint8List.fromList([200, 100, 50, 0, 200, 100, 50, 255])), [0, 0, 0, 0, 200, 100, 50, 255]);
+  });
+
+  test('Arabic-script text reads right to left', () {
+    expect(
+      [isRtl('سلام دنیا'), isRtl('123 سلام'), isRtl('Hello سلام'), isRtl('😀 hi'), isRtl('नमस्ते')],
+      [true, true, false, false, false],
+    );
+  });
+
+  test('re-saving a project keeps used images and drops unused ones', () async {
+    final a = putImage(Uint8List.fromList([1])), b = putImage(Uint8List.fromList([2]));
+    final d = Doc(100, 100, bgImageId: a);
+    final id = await saveProject(d, null);
+    d.bgImageId = b;
+    d.bgFit = BgFit.blur;
+    await saveProject(d, null, id: id);
+    final files = Directory('${tmp.path}/projects/$id').listSync().map((f) => f.uri.pathSegments.last).toSet();
+    expect(files, {'img_$b', 'project.json'});
+    await duplicateProject(id);
+    expect((await listProjects()).length, 2);
+    releaseImages({});
+    expect(imageStore, isEmpty);
+    expect((await loadProject(id)).bgFit, BgFit.blur);
+    expect(imageStore[b], [2]);
+  });
+
+  test('project file with a path as image id is rejected', () {
+    final j = {
+      'format': 'photolab',
+      'doc': Doc(10, 10, bgImageId: '../../x').toJson(),
+      'images': {'../../x': 'AQ=='},
+    };
+    expect(() => importProjectFile(utf8.encode(jsonEncode(j))), throwsFormatException);
+  });
+
+  testWidgets('loadScaled: small PNG untouched, big one shrunk, undecodable one throws', (t) async {
+    await t.runAsync(() async {
+      final small = await pngOf(30, 20);
+      expect((await loadScaled(small)).$1, same(small));
+      expect((await loadScaled(await pngOf(300, 150), maxSide: 100)).$2, const Size(100, 50));
+      await expectLater(loadScaled(Uint8List.fromList([1, 2, 3])), throwsA(anything));
+    });
+  });
+
+  testWidgets('new canvas with a custom ratio', (t) async {
+    await t.pumpWidget(const MaterialApp(home: HomeScreen()));
+    await t.tap(find.text('New canvas'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Custom size or ratio…'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ratio'));
+    await t.pump();
+    await t.enterText(find.byType(TextField).first, '0');
+    await t.pump();
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Apply')).onPressed, isNull);
+    await t.enterText(find.byType(TextField).first, '2,5');
+    await t.enterText(find.byType(TextField).last, '1');
+    await t.pump();
+    expect(find.text('2700 × 1080 px'), findsOneWidget);
+    await t.tap(find.text('Apply'));
+    await t.pumpAndSettle();
+    expect(t.widget<EditorScreen>(find.byType(EditorScreen)).doc.width, 2700);
+    // Back from full screen returns to the editor, not to the home screen.
+    await t.tap(find.byIcon(Icons.more_vert));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Full screen preview'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Layers'), findsOneWidget);
+  });
+
+  testWidgets('drawing nothing leaves no empty layer; undo counts as an unsaved change', (t) async {
+    final d = Doc(400, 400);
+    await t.pumpWidget(MaterialApp(home: EditorScreen(d)));
+    await t.tap(find.byIcon(Icons.interests));
+    await t.pump();
+    await t.tap(find.text('Draw'));
+    await t.pump();
+    expect(d.layers.length, 1);
+    await t.tap(find.text('Done'));
+    await t.pump();
+    expect(d.layers, isEmpty);
+    await t.tap(find.text('Line'));
+    await t.pump();
+    await t.tap(find.byIcon(Icons.undo));
+    await t.pump();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('Save changes?'), findsOneWidget);
+    await t.tap(find.text('Discard'));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('every background fit and image look renders', (t) async {
+    final id = putImage((await t.runAsync(() => pngOf(40, 20)))!);
+    for (final f in BgFit.values) {
+      final d = Doc(100, 200, bgImageId: id)
+        ..bgFit = f
+        ..layers = [
+          Layer(kind: LayerKind.image, imageId: id, imageWidth: 40, x: 50, y: 50, imageRadius: 9, imageFilter: 'Sepia'),
+        ];
+      await t.pumpWidget(MaterialApp(home: Center(child: canvasView(d))));
+      expect(t.takeException(), isNull);
+    }
+  });
 
   test('doc JSON round trip keeps every field', () {
     final d = Doc(400, 300, bgColor: Colors.blue, bgGradientEnd: Colors.green)
@@ -190,6 +332,7 @@ void main() {
         'Filters',
         'Stripes',
         'Border',
+        'Fit',
         'Brightness',
         'Contrast',
         'Hue',

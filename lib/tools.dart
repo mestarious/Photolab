@@ -6,6 +6,10 @@ import 'package:crop_your_image/crop_your_image.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
+import 'models.dart';
+import 'presets.dart';
+import 'render.dart';
+
 // ---------- Pixel ops (pure, run in a background isolate) ----------
 
 /// Flood-fills from (sx, sy): pixels whose color is within [tol] (0..441) of the seed become transparent.
@@ -78,6 +82,19 @@ Uint8List brush(Uint8List px, Uint8List orig, int w, int h, List<double> pts, do
   return out;
 }
 
+/// decodeImageFromPixels wants premultiplied alpha: without this, erased pixels keep showing their old color.
+Uint8List premultiply(Uint8List px) {
+  final out = Uint8List.fromList(px);
+  for (var i = 0; i < out.length; i += 4) {
+    final a = out[i + 3];
+    if (a == 255) continue;
+    for (var k = i; k < i + 3; k++) {
+      out[k] = out[k] * a ~/ 255;
+    }
+  }
+  return out;
+}
+
 // ---------- Background-isolate wrappers ----------
 // Top-level on purpose: a closure created inside a State method can drag the State
 // (and its BuildContext) into the isolate message, which throws "object is unsendable".
@@ -99,6 +116,8 @@ Future<Uint8List> rgbaToPng(Uint8List px, int w, int h) => Isolate.run(
 Future<Uint8List> magicEraseAsync(Uint8List px, int w, int h, int x, int y, double tol) =>
     Isolate.run(() => magicErase(px, w, h, x, y, tol));
 
+Future<Uint8List> premultiplyAsync(Uint8List px) => Isolate.run(() => premultiply(px));
+
 Future<Uint8List> autoEraseAsync(Uint8List px, int w, int h, double tol) => Isolate.run(() => autoErase(px, w, h, tol));
 
 Future<Uint8List> brushAsync(Uint8List px, Uint8List orig, int w, int h, List<double> pts, double r, bool restore) =>
@@ -106,6 +125,121 @@ Future<Uint8List> brushAsync(Uint8List px, Uint8List orig, int w, int h, List<do
 
 Future<Uint8List> rotatePng90(Uint8List bytes) =>
     Isolate.run(() => img.encodePng(img.copyRotate(img.decodeImage(bytes)!, angle: 90), level: 1));
+
+// ---------- Size / aspect ratio dialog ----------
+
+/// Asks for a canvas size, in pixels or as an aspect ratio. With [ratioOnly] the result is the bare w:h ratio.
+Future<Size?> askSize(BuildContext context, {Size initial = const Size(1080, 1080), bool ratioOnly = false}) =>
+    showDialog<Size>(context: context, builder: (_) => _SizeDialog(initial, ratioOnly));
+
+class _SizeDialog extends StatefulWidget {
+  final Size initial;
+  final bool ratioOnly;
+  const _SizeDialog(this.initial, this.ratioOnly);
+
+  @override
+  State<_SizeDialog> createState() => _SizeDialogState();
+}
+
+class _SizeDialogState extends State<_SizeDialog> {
+  late bool ratio = widget.ratioOnly;
+  late final wc = TextEditingController(text: ratio ? '5' : '${widget.initial.width.round()}');
+  late final hc = TextEditingController(text: ratio ? '7' : '${widget.initial.height.round()}');
+
+  @override
+  void dispose() {
+    wc.dispose();
+    hc.dispose();
+    super.dispose();
+  }
+
+  /// The size typed so far, or null when it can't be used.
+  Size? get value {
+    final w = double.tryParse(wc.text.trim().replaceAll(',', '.')), h = double.tryParse(hc.text.trim().replaceAll(',', '.'));
+    if (w == null || h == null || !w.isFinite || !h.isFinite || w <= 0 || h <= 0) return null;
+    final px = ratio ? sizeForRatio(w, h) : Size(w.roundToDouble(), h.roundToDouble());
+    if (!validCanvas(px.width, px.height)) return null;
+    return widget.ratioOnly ? Size(w, h) : px;
+  }
+
+  void _set(String w, String h) => setState(() {
+    wc.text = w;
+    hc.text = h;
+  });
+
+  Widget _field(TextEditingController c, String label) => Expanded(
+    child: TextField(
+      controller: c,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      decoration: InputDecoration(labelText: label),
+      onChanged: (_) => setState(() {}),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final v = value;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.ratioOnly ? 'Custom aspect ratio' : 'Image size'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!widget.ratioOnly) ...[
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Pixels')),
+                ButtonSegment(value: true, label: Text('Ratio')),
+              ],
+              selected: {ratio},
+              onSelectionChanged: (s) {
+                final px = value ?? widget.initial;
+                ratio = s.first;
+                ratio ? _set('5', '7') : _set('${px.width.round()}', '${px.height.round()}');
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (!ratio)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final e in canvasPresets.entries)
+                  ActionChip(
+                    label: Text(e.key),
+                    onPressed: () => _set('${e.value.width.round()}', '${e.value.height.round()}'),
+                  ),
+              ],
+            ),
+          Row(
+            children: [
+              _field(wc, 'Width'),
+              IconButton(
+                tooltip: 'Swap width and height',
+                icon: const Icon(Icons.swap_horiz),
+                onPressed: () => _set(hc.text, wc.text),
+              ),
+              _field(hc, 'Height'),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (v == null)
+            Text(
+              ratio ? 'Enter two numbers, for example 5 and 7' : 'Enter sizes from 16 to ${maxCanvasSide.round()}',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            )
+          else if (ratio && !widget.ratioOnly)
+            Text('${v.width.round()} × ${v.height.round()} px'),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: v == null ? null : () => Navigator.pop(context, v), child: const Text('Apply')),
+      ],
+    );
+  }
+}
 
 // ---------- Background eraser screen ----------
 
@@ -136,17 +270,33 @@ class _EraserScreenState extends State<EraserScreen> {
   }
 
   Future<void> _init() async {
-    final decoded = await decodeRgba(widget.bytes, 1500);
-    orig = decoded.$1;
-    cur = orig;
-    w = decoded.$2;
-    h = decoded.$3;
-    await _show();
+    try {
+      final decoded = await decodeRgba(widget.bytes, 1500);
+      orig = decoded.$1;
+      cur = orig;
+      w = decoded.$2;
+      h = decoded.$3;
+      await _show();
+    } catch (e) {
+      _failed(e);
+    }
+  }
+
+  void _failed(Object e) {
+    if (!mounted) return;
+    setState(() => busy = false);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not edit this image: $e')));
+  }
+
+  @override
+  void dispose() {
+    view?.dispose();
+    super.dispose();
   }
 
   Future<void> _show() async {
-    ui.decodeImageFromPixels(cur, w, h, ui.PixelFormat.rgba8888, (im) {
-      if (!mounted) return;
+    ui.decodeImageFromPixels(await premultiplyAsync(cur), w, h, ui.PixelFormat.rgba8888, (im) {
+      if (!mounted) return im.dispose();
       setState(() {
         view?.dispose();
         view = im;
@@ -157,10 +307,15 @@ class _EraserScreenState extends State<EraserScreen> {
 
   Future<void> _apply(Future<Uint8List> Function(Uint8List px) op) async {
     setState(() => busy = true);
-    undo.add(cur);
-    if (undo.length > 15) undo.removeAt(0);
-    cur = await op(cur);
-    await _show();
+    try {
+      final next = await op(cur);
+      undo.add(cur);
+      if (undo.length > 15) undo.removeAt(0);
+      cur = next;
+      await _show();
+    } catch (e) {
+      _failed(e);
+    }
   }
 
   void _tap(Offset p) {
@@ -183,8 +338,12 @@ class _EraserScreenState extends State<EraserScreen> {
   Future<void> _done() async {
     setState(() => busy = true);
     final px = cur, ww = w, hh = h;
-    final png = await rgbaToPng(px, ww, hh);
-    if (mounted) Navigator.pop(context, png);
+    try {
+      final png = await rgbaToPng(px, ww, hh);
+      if (mounted) Navigator.pop(context, png);
+    } catch (e) {
+      _failed(e);
+    }
   }
 
   @override
@@ -199,8 +358,9 @@ class _EraserScreenState extends State<EraserScreen> {
             onPressed: undo.isEmpty || busy
                 ? null
                 : () {
+                    setState(() => busy = true);
                     cur = undo.removeLast();
-                    _show();
+                    _show().catchError(_failed);
                   },
           ),
           IconButton(icon: const Icon(Icons.check), onPressed: busy || view == null ? null : _done),
@@ -213,23 +373,28 @@ class _EraserScreenState extends State<EraserScreen> {
               child: Stack(
                 children: [
                   if (view != null)
-                    InteractiveViewer(
-                      maxScale: 8,
-                      panEnabled: mode == EraseMode.move,
-                      scaleEnabled: mode == EraseMode.move,
-                      child: Center(
-                        child: FittedBox(
-                          child: GestureDetector(
-                            onTapUp: (d) => _tap(d.localPosition),
-                            onPanStart: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
-                            onPanUpdate: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
-                            onPanEnd: drawing ? (_) => _strokeEnd() : null,
-                            child: SizedBox(
-                              width: w.toDouble(),
-                              height: h.toDouble(),
-                              child: CustomPaint(
-                                foregroundPainter: _TrailPainter(trail, size, mode == EraseMode.restore),
-                                child: RawImage(image: view),
+                    // A second stroke started before the first finished would overwrite it.
+                    AbsorbPointer(
+                      absorbing: busy,
+                      child: InteractiveViewer(
+                        maxScale: 8,
+                        panEnabled: mode == EraseMode.move,
+                        scaleEnabled: mode == EraseMode.move,
+                        child: Center(
+                          child: FittedBox(
+                            child: GestureDetector(
+                              onTapUp: (d) => _tap(d.localPosition),
+                              onPanStart: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
+                              onPanUpdate: drawing ? (d) => setState(() => trail.add(d.localPosition)) : null,
+                              onPanEnd: drawing ? (_) => _strokeEnd() : null,
+                              child: SizedBox(
+                                width: w.toDouble(),
+                                height: h.toDouble(),
+                                child: CustomPaint(
+                                  painter: Checkerboard(),
+                                  foregroundPainter: _TrailPainter(trail, size, mode == EraseMode.restore),
+                                  child: RawImage(image: view),
+                                ),
                               ),
                             ),
                           ),
@@ -280,7 +445,12 @@ class _EraserScreenState extends State<EraserScreen> {
 
   Widget _btn(IconData i, String label, VoidCallback onTap, {bool active = false}) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4),
-    child: ChoiceChip(avatar: Icon(i, size: 18), label: Text(label), selected: active, onSelected: busy ? null : (_) => onTap()),
+    child: ChoiceChip(
+      avatar: Icon(i, size: 18),
+      label: Text(label),
+      selected: active,
+      onSelected: busy ? null : (_) => onTap(),
+    ),
   );
 }
 
@@ -314,7 +484,7 @@ class CropScreen extends StatefulWidget {
 
 class _CropScreenState extends State<CropScreen> {
   final ctrl = CropController();
-  bool busy = false;
+  bool busy = false, ready = false;
   static const ratios = {
     'Free': null,
     '1:1': 1.0,
@@ -335,7 +505,7 @@ class _CropScreenState extends State<CropScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.check),
-            onPressed: busy
+            onPressed: busy || !ready
                 ? null
                 : () {
                     setState(() => busy = true);
@@ -352,6 +522,9 @@ class _CropScreenState extends State<CropScreen> {
                 image: widget.bytes,
                 controller: ctrl,
                 baseColor: Colors.black,
+                onStatusChanged: (s) {
+                  if (s == CropStatus.ready && !ready) setState(() => ready = true);
+                },
                 onCropped: (r) {
                   if (!mounted) return;
                   switch (r) {
@@ -381,6 +554,19 @@ class _CropScreenState extends State<CropScreen> {
                         }),
                       ),
                     ),
+                  ChoiceChip(
+                    label: Text(ratios.containsKey(ratio) ? 'Custom…' : ratio),
+                    selected: !ratios.containsKey(ratio),
+                    onSelected: (_) async {
+                      final r = await askSize(context, ratioOnly: true);
+                      if (r == null || !mounted) return;
+                      String n(double v) => v == v.roundToDouble() ? '${v.round()}' : '$v';
+                      setState(() {
+                        ratio = 'Custom ${n(r.width)}:${n(r.height)}';
+                        ctrl.aspectRatio = r.width / r.height;
+                      });
+                    },
+                  ),
                 ],
               ),
             ),

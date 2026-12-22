@@ -8,6 +8,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/rendering.dart' hide Layer;
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:gal/gal.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
@@ -48,7 +49,7 @@ class _EditorScreenState extends State<EditorScreen> {
   // gesture start state
   final canvasKey = GlobalKey();
   int _pointers = 0;
-  bool dirty = false;
+  bool dirty = false, busy = false;
   Offset _h0 = Offset.zero;
   Offset _f0 = Offset.zero;
   double _x0 = 0, _y0 = 0, _s0 = 1, _r0 = 0;
@@ -59,13 +60,23 @@ class _EditorScreenState extends State<EditorScreen> {
   void initState() {
     super.initState();
     past.add(jsonEncode(doc.toJson()));
-    loadUserStyles().then((s) => setState(() => userStyles = s));
+    loadUserStyles().then((s) {
+      if (mounted) setState(() => userStyles = s);
+    });
+    PaintingBinding.instance.systemFonts.addListener(_fontsChanged);
+    _lifecycle = AppLifecycleListener(onHide: _flushAutosave);
   }
+
+  late final AppLifecycleListener _lifecycle;
+
+  /// A downloaded font arrives after the text was laid out with the fallback font.
+  void _fontsChanged() => setState(() {});
 
   @override
   void dispose() {
-    _autosaveTimer?.cancel();
-    autosave(doc);
+    _lifecycle.dispose();
+    PaintingBinding.instance.systemFonts.removeListener(_fontsChanged);
+    _flushAutosave();
     super.dispose();
   }
 
@@ -75,15 +86,51 @@ class _EditorScreenState extends State<EditorScreen> {
     final s = jsonEncode(doc.toJson());
     if (past.isNotEmpty && past.last == s) return setState(() {});
     past.add(s);
-    dirty = true;
     if (past.length > 80) past.removeAt(0);
     future.clear();
+    _changed();
+    setState(() {});
+    // The resize handle is placed from the layer's laid-out size, known only after this frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _changed() {
+    dirty = true;
     _autosaveTimer?.cancel();
     _autosaveTimer = Timer(const Duration(seconds: 2), () => autosave(doc));
+  }
+
+  /// Writes a pending autosave now: a hidden app can be killed without notice.
+  /// Does nothing without changes, so just opening a project keeps the previous autosave.
+  void _flushAutosave() {
+    if (!(_autosaveTimer?.isActive ?? false)) return;
+    _autosaveTimer!.cancel();
+    autosave(doc);
+  }
+
+  void _load(String s) {
+    doc = Doc.fromJson(jsonDecode(s));
+    if (sel == null) _deselect();
+    _changed();
     setState(() {});
   }
 
-  void _load(String s) => setState(() => doc = Doc.fromJson(jsonDecode(s)));
+  /// Runs one slow job at a time and tells the user when it fails. True when it finished.
+  Future<bool> run(String failed, Future<void> Function() job) async {
+    if (busy || !mounted) return false;
+    setState(() => busy = true);
+    try {
+      await job();
+      return true;
+    } catch (e) {
+      toast('$failed: $e');
+      return false;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   void undo() {
     if (past.length < 2) return;
@@ -110,10 +157,15 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void deleteSel() {
     doc.layers.removeWhere((l) => l.id == selId);
+    _deselect();
+    commit();
+  }
+
+  void _deselect() {
     selId = null;
     panel = null;
     editPoints = false;
-    commit();
+    drawing = false;
   }
 
   void duplicateSel() {
@@ -154,28 +206,39 @@ class _EditorScreenState extends State<EditorScreen> {
 
   // ---------- Pickers ----------
 
-  Future<Uint8List?> pickImage(ImageSource src) async {
-    try {
+  Future<(Uint8List, Size)?> pickImage(ImageSource src, {int maxSide = 2048}) async {
+    (Uint8List, Size)? r;
+    await run('Could not open image', () async {
       final f = await ImagePicker().pickImage(source: src);
-      return await f?.readAsBytes();
-    } catch (e) {
-      toast('Could not open image: $e');
-      return null;
-    }
+      if (f != null) r = await loadScaled(await f.readAsBytes(), maxSide: maxSide);
+    });
+    return mounted ? r : null;
   }
 
-  void toast(String m) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
+  void toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
+  }
 
   Future<void> setBackgroundPhoto(ImageSource src) async {
     final b = await pickImage(src);
     if (b == null) return;
-    final (bytes, size) = await loadScaled(b);
-    resizeCanvas(size.width, size.height);
-    doc.bgImageId = putImage(bytes);
+    // The canvas keeps the size the user chose; "Match photo" adopts the photo's own.
+    doc.bgImageId = putImage(b.$1);
     doc.bgFlipX = doc.bgFlipY = false;
     commit();
+  }
+
+  Future<void> matchPhoto() async {
+    final b = imageStore[doc.bgImageId];
+    if (b == null) return toast('Add a background photo first');
+    await run('Could not read photo', () async {
+      final s = await imageSize(b);
+      resizeCanvas(s.width, s.height);
+      commit();
+    });
   }
 
   /// Changes canvas size, keeping layers at the same relative positions.
@@ -193,9 +256,9 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> addImageLayer(ImageSource src) async {
-    final b = await pickImage(src);
+    final b = await pickImage(src, maxSide: 1600);
     if (b == null) return;
-    final (bytes, size) = await loadScaled(b, maxSide: 1600);
+    final (bytes, size) = b;
     addLayer(
       Layer(
         kind: LayerKind.image,
@@ -389,18 +452,25 @@ class _EditorScreenState extends State<EditorScreen> {
     if (b == null) return toast('Add a background photo first');
     final out = await Navigator.push<Uint8List>(context, MaterialPageRoute(builder: (_) => CropScreen(b)));
     if (out == null) return;
-    final (bytes, size) = await loadScaled(out);
-    resizeCanvas(size.width, size.height);
-    doc.bgImageId = putImage(bytes);
-    commit();
+    await run('Crop failed', () async {
+      final (bytes, size) = await loadScaled(out);
+      resizeCanvas(size.width, size.height);
+      doc.bgImageId = putImage(bytes);
+      commit();
+    });
   }
 
-  Future<void> rotateBackground() async {
+  Future<void> rotateBackground() => run('Rotate failed', () async {
     final b = imageStore[doc.bgImageId];
     if (b != null) {
       final out = await rotatePng90(b);
       doc.bgImageId = putImage(out);
     }
+    // Flips are applied after the photo's own rotation, so a mirrored axis turns with it.
+    final flipX = doc.bgFlipX;
+    doc
+      ..bgFlipX = doc.bgFlipY
+      ..bgFlipY = flipX;
     // 90° clockwise: (x, y) in w×h maps to (h - y, x) in h×w.
     final w = doc.width, h = doc.height;
     for (final l in doc.layers) {
@@ -415,7 +485,7 @@ class _EditorScreenState extends State<EditorScreen> {
     doc.width = h;
     doc.height = w;
     commit();
-  }
+  });
 
   Future<void> eraseBackground(String? imageId, void Function(String) set) async {
     final b = imageStore[imageId];
@@ -431,69 +501,23 @@ class _EditorScreenState extends State<EditorScreen> {
     if (b == null) return;
     final out = await Navigator.push<Uint8List>(context, MaterialPageRoute(builder: (_) => CropScreen(b)));
     if (out == null) return;
-    l.imageId = putImage(out);
+    await run('Crop failed', () async {
+      // Keep the picture at the same scale instead of blowing the crop up to the old width.
+      l.imageWidth *= (await imageSize(out)).width / (await imageSize(b)).width;
+      l.imageId = putImage(out);
+      commit();
+    });
+  }
+
+  Future<void> replaceImage(Layer l) async {
+    final b = await pickImage(ImageSource.gallery, maxSide: 1600);
+    if (b == null) return;
+    l.imageId = putImage(b.$1);
     commit();
   }
 
   Future<void> canvasSizeDialog() async {
-    final wc = TextEditingController(text: doc.width.round().toString());
-    final hc = TextEditingController(text: doc.height.round().toString());
-    final r = await showDialog<Size>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Image size'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final e in canvasPresets.entries)
-                  ActionChip(
-                    label: Text(e.key),
-                    onPressed: () {
-                      wc.text = e.value.width.round().toString();
-                      hc.text = e.value.height.round().toString();
-                    },
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: wc,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Width'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: TextField(
-                    controller: hc,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Height'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () {
-              final w = double.tryParse(wc.text), h = double.tryParse(hc.text);
-              if (w == null || h == null || w < 16 || h < 16 || w > 4096 || h > 4096) return;
-              Navigator.pop(ctx, Size(w, h));
-            },
-            child: const Text('Apply'),
-          ),
-        ],
-      ),
-    );
+    final r = await askSize(context, initial: Size(doc.width, doc.height));
     if (r == null) return;
     resizeCanvas(r.width, r.height);
     commit();
@@ -502,6 +526,12 @@ class _EditorScreenState extends State<EditorScreen> {
   // ---------- Export / save ----------
 
   Future<Uint8List> capture({double pixelRatio = 1}) async {
+    try {
+      await GoogleFonts.pendingFonts().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Offline: export with the fallback font that is on screen.
+    }
+    if (!mounted) throw StateError('Editor closed');
     final prevSel = selId, prevGrid = grid, prevPoints = editPoints;
     setState(() {
       selId = null;
@@ -526,12 +556,25 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> saveProj() async {
-    final thumb = await capture(pixelRatio: 360 / math.max(doc.width, doc.height));
-    projectId = await saveProject(doc, thumb, id: projectId);
+  Future<bool> saveProj() => run('Could not save', () async {
+    Uint8List? thumb;
+    try {
+      thumb = await capture(pixelRatio: 360 / math.max(doc.width, doc.height));
+    } catch (e) {
+      debugPrint('No thumbnail: $e'); // never lose the project over its preview
+    }
     dirty = false;
+    try {
+      projectId = await saveProject(doc, thumb, id: projectId);
+    } catch (_) {
+      dirty = true;
+      rethrow;
+    }
     toast('Project saved');
-  }
+  });
+
+  /// iPads refuse to share without a place to anchor the popover.
+  Rect get _shareOrigin => Rect.fromCenter(center: MediaQuery.sizeOf(context).center(Offset.zero), width: 1, height: 1);
 
   Future<void> exportDialog({bool share = false}) async {
     var jpg = false;
@@ -541,6 +584,7 @@ class _EditorScreenState extends State<EditorScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
+          scrollable: true,
           title: Text(share ? 'Share image' : 'Export image'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -569,7 +613,8 @@ class _EditorScreenState extends State<EditorScreen> {
               Wrap(
                 spacing: 6,
                 children: [
-                  for (final s in [.5, 1.0, 1.5, 2.0])
+                  // Larger than 8192 px is beyond what many phone GPUs can draw.
+                  for (final s in [.5, 1.0, 1.5, 2.0, 3.0].where((s) => s * math.max(doc.width, doc.height) <= 8192))
                     ChoiceChip(label: Text('${s}x'), selected: scale == s, onSelected: (_) => set(() => scale = s)),
                 ],
               ),
@@ -588,56 +633,44 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     if (go != true) return;
-    var bytes = await capture(pixelRatio: scale);
-    if (jpg) {
-      final png = bytes, q = quality.round();
-      bytes = await pngToJpgAsync(png, q);
-    }
     final ext = jpg ? 'jpg' : 'png';
-    try {
+    await run('Export failed', () async {
+      var bytes = await capture(pixelRatio: scale);
+      if (jpg) bytes = await pngToJpgAsync(bytes, quality.round());
       if (share) {
         final f = await writeTemp(bytes, ext);
-        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
+        await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], sharePositionOrigin: _shareOrigin));
       } else {
         if (!await Gal.hasPermission()) await Gal.requestPermission();
         await Gal.putImageBytes(bytes, name: 'photolab_${DateTime.now().millisecondsSinceEpoch}');
         toast('Saved to gallery');
       }
-    } catch (e) {
-      toast('Export failed: $e');
-    }
-  }
-
-  Future<void> exportProject() async {
-    final f = await writeTemp(exportProjectFile(doc), 'plab');
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Photo Editor 360 project'));
-  }
-
-  Future<void> openProjectFile() async {
-    final pf = await FilePicker.pickFile();
-    if (pf == null) return;
-    try {
-      final d = importProjectFile(await pf.readAsBytes());
-      setState(() {
-        doc = d;
-        selId = null;
-        projectId = null;
-      });
-      commit();
-    } catch (e) {
-      toast('Could not open: $e');
-    }
-  }
-
-  Future<void> recover() async {
-    final d = await recoverAutosave();
-    if (d == null) return toast('No autosave found');
-    setState(() {
-      doc = d;
-      selId = null;
     });
+  }
+
+  Future<void> exportProject() => run('Export failed', () async {
+    final f = await writeTemp(exportProjectFile(doc), 'plab');
+    await SharePlus.instance.share(
+      ShareParams(files: [XFile(f.path)], text: 'Photo Editor 360 project', sharePositionOrigin: _shareOrigin),
+    );
+  });
+
+  void _replaceDoc(Doc d) {
+    doc = d;
+    _deselect();
+    projectId = null; // saving must not overwrite the project that was open before
     commit();
   }
+
+  Future<void> openProjectFile() => run('Could not open', () async {
+    final pf = await FilePicker.pickFile();
+    if (pf != null) _replaceDoc(importProjectFile(await pf.readAsBytes()));
+  });
+
+  Future<void> recover() => run('Could not recover', () async {
+    final d = await recoverAutosave();
+    d == null ? toast('No autosave found') : _replaceDoc(d);
+  });
 
   Future<void> menu(String v) async {
     switch (v) {
@@ -737,7 +770,11 @@ class _EditorScreenState extends State<EditorScreen> {
     if (ro == null || !ro.hasSize) return null;
     final half = Offset(ro.size.width / 2 * l.scale, ro.size.height / 2 * l.scale);
     final c = math.cos(l.rotation), s = math.sin(l.rotation);
-    return Offset(l.x + half.dx * c - half.dy * s, l.y + half.dx * s + half.dy * c);
+    // Kept on the canvas: outside it the handle can't receive touches.
+    return Offset(
+      (l.x + half.dx * c - half.dy * s).clamp(0, doc.width),
+      (l.y + half.dx * s + half.dy * c).clamp(0, doc.height),
+    );
   }
 
   Offset _toCanvas(Offset global) => (canvasKey.currentContext!.findRenderObject() as RenderBox).globalToLocal(global);
@@ -770,6 +807,14 @@ class _EditorScreenState extends State<EditorScreen> {
       zoom = false;
       panel = 'draw';
     });
+  }
+
+  void stopDrawing() {
+    if (!drawing) return;
+    drawing = false;
+    panel = null;
+    if (sel?.strokes.isEmpty ?? false) return deleteSel();
+    commit();
   }
 
   // ---------- UI helpers ----------
@@ -952,7 +997,9 @@ class _EditorScreenState extends State<EditorScreen> {
   List<Widget> imageTools(Layer l) => [
     tool(Icons.auto_fix_high, 'Remove BG', () => eraseBackground(l.imageId, (id) => l.imageId = id)),
     tool(Icons.crop, 'Crop', () => cropImageLayer(l)),
+    tool(Icons.swap_horiz, 'Replace', () => replaceImage(l)),
     tool(Icons.photo_size_select_large, 'Size', () {}, panelKey: 'imgsize'),
+    tool(Icons.filter, 'Filters', () {}, panelKey: 'imgfilter'),
     ...commonLayerTools(l),
   ];
 
@@ -1004,9 +1051,19 @@ class _EditorScreenState extends State<EditorScreen> {
           }),
           tool(Icons.photo_size_select_large, 'Image size', canvasSizeDialog),
           tool(Icons.crop, 'Crop', cropBackground),
+          tool(Icons.fit_screen, 'Fit', () {}, panelKey: 'bgfit'),
+          tool(Icons.aspect_ratio, 'Match photo', matchPhoto),
           tool(Icons.image, 'Gallery', () => setBackgroundPhoto(ImageSource.gallery)),
           tool(Icons.photo_camera, 'Camera', () => setBackgroundPhoto(ImageSource.camera)),
-          tool(Icons.auto_fix_high, 'Remove BG', () => eraseBackground(doc.bgImageId, (id) => doc.bgImageId = id)),
+          tool(
+            Icons.auto_fix_high,
+            'Remove BG',
+            () => eraseBackground(doc.bgImageId, (id) {
+              doc.bgImageId = id;
+              // The default white would hide the cut-out; a color the user picked stays.
+              if (doc.bgColor == Colors.white && doc.bgGradientEnd == null) doc.bgColor = Colors.transparent;
+            }),
+          ),
           tool(Icons.rotate_90_degrees_cw, 'Rotate', rotateBackground),
           tool(Icons.flip, 'Flip H', () {
             doc.bgFlipX = !doc.bgFlipX;
@@ -1074,6 +1131,27 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  Widget filterChips(String current, void Function(String) set) => SizedBox(
+    height: 40,
+    child: ListView(
+      scrollDirection: Axis.horizontal,
+      children: [
+        for (final f in filterPresets.keys)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: ChoiceChip(
+              label: Text(f),
+              selected: current == f,
+              onSelected: (_) {
+                set(f);
+                commit();
+              },
+            ),
+          ),
+      ],
+    ),
+  );
+
   // ---------- Panels ----------
 
   Widget? panelBody() {
@@ -1088,17 +1166,7 @@ class _EditorScreenState extends State<EditorScreen> {
             children: [
               toggle('Eraser', eraser, (v) => setState(() => eraser = v)),
               const Spacer(),
-              FilledButton.icon(
-                icon: const Icon(Icons.check),
-                label: const Text('Done'),
-                onPressed: () {
-                  setState(() {
-                    drawing = false;
-                    panel = null;
-                  });
-                  commit();
-                },
-              ),
+              FilledButton.icon(icon: const Icon(Icons.check), label: const Text('Done'), onPressed: stopDrawing),
             ],
           ),
           sl('Brush size', brushSize, 1, doc.width / 10, (v) => brushSize = v),
@@ -1127,30 +1195,38 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       );
     }
+    if (p == 'bgfit') {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('How the photo fills the canvas'),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final (f, label) in const [
+                (BgFit.fill, 'Fill (crop)'),
+                (BgFit.fit, 'Fit'),
+                (BgFit.blur, 'Fit + blur'),
+                (BgFit.stretch, 'Stretch'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: doc.bgFit == f,
+                  onSelected: (_) {
+                    doc.bgFit = f;
+                    commit();
+                  },
+                ),
+            ],
+          ),
+        ],
+      );
+    }
     if (p == 'filters') {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 40,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final f in filterPresets.keys)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: ChoiceChip(
-                      label: Text(f),
-                      selected: doc.adjust.filter == f,
-                      onSelected: (_) {
-                        doc.adjust.filter = f;
-                        commit();
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          filterChips(doc.adjust.filter, (f) => doc.adjust.filter = f),
           sl('Strength', doc.adjust.filterStrength * 100, 0, 100, (v) => doc.adjust.filterStrength = v / 100, suffix: '%'),
         ],
       );
@@ -1177,7 +1253,14 @@ class _EditorScreenState extends State<EditorScreen> {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            sl('Rotate', l.rotation * 180 / math.pi, -180, 180, (v) => l.rotation = v * math.pi / 180, suffix: '°'),
+            sl(
+              'Rotate',
+              math.atan2(math.sin(l.rotation), math.cos(l.rotation)) * 180 / math.pi,
+              -180,
+              180,
+              (v) => l.rotation = v * math.pi / 180,
+              suffix: '°',
+            ),
             sl('Scale', l.scale, .05, 5, (v) => l.scale = v, dec: 2),
           ],
         );
@@ -1318,10 +1401,9 @@ class _EditorScreenState extends State<EditorScreen> {
               icon: const Icon(Icons.image),
               label: const Text('Pick texture photo'),
               onPressed: () async {
-                final b = await pickImage(ImageSource.gallery);
+                final b = await pickImage(ImageSource.gallery, maxSide: 1200);
                 if (b == null) return;
-                final (bytes, _) = await loadScaled(b, maxSide: 1200);
-                l.textureId = putImage(bytes);
+                l.textureId = putImage(b.$1);
                 commit();
               },
             ),
@@ -1466,7 +1548,15 @@ class _EditorScreenState extends State<EditorScreen> {
           ],
         );
       case 'imgsize':
-        return sl('Width', l.imageWidth, 20, doc.width * 1.5, (v) => l.imageWidth = v);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            sl('Width', l.imageWidth, 20, doc.width * 1.5, (v) => l.imageWidth = v),
+            sl('Corners', l.imageRadius, 0, l.imageWidth / 2, (v) => l.imageRadius = v),
+          ],
+        );
+      case 'imgfilter':
+        return filterChips(l.imageFilter, (f) => l.imageFilter = f);
     }
     return null;
   }
@@ -1528,7 +1618,7 @@ class _EditorScreenState extends State<EditorScreen> {
                           icon: const Icon(Icons.delete_outline),
                           onPressed: () {
                             doc.layers.remove(l);
-                            if (selId == l.id) selId = null;
+                            if (selId == l.id) _deselect();
                             commit();
                             set(() {});
                           },
@@ -1547,7 +1637,7 @@ class _EditorScreenState extends State<EditorScreen> {
   // ---------- Build ----------
 
   Widget canvasArea() {
-    final transparent = doc.bgImageId == null && doc.bgColor.a < 1;
+    final transparent = doc.bgColor.a < 1 || (doc.bgGradientEnd?.a ?? 1) < 1;
     Widget c = FittedBox(
       child: GestureDetector(
         onTap: () => setState(() {
@@ -1640,7 +1730,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ),
     );
-    if (r == 'save') await saveProj();
+    if (r == 'save') return saveProj(); // a failed save must not close the editor
     return r != null;
   }
 
@@ -1648,13 +1738,17 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget build(BuildContext context) {
     final l = sel;
     if (fullscreen) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: GestureDetector(
-          onTap: () => setState(() => fullscreen = false),
-          child: SafeArea(
-            child: Center(
-              child: FittedBox(child: IgnorePointer(child: canvasView(doc))),
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (_, _) => setState(() => fullscreen = false),
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: GestureDetector(
+            onTap: () => setState(() => fullscreen = false),
+            child: SafeArea(
+              child: Center(
+                child: FittedBox(child: IgnorePointer(child: canvasView(doc))),
+              ),
             ),
           ),
         ),
@@ -1732,6 +1826,7 @@ class _EditorScreenState extends State<EditorScreen> {
         body: SafeArea(
           child: Column(
             children: [
+              if (busy) const LinearProgressIndicator(),
               Expanded(child: canvasArea()),
               if (body != null)
                 Container(
@@ -1753,10 +1848,7 @@ class _EditorScreenState extends State<EditorScreen> {
                                 icon: const Icon(Icons.keyboard_arrow_down),
                                 onPressed: () => setState(() {
                                   panel = null;
-                                  if (drawing) {
-                                    drawing = false;
-                                    commit();
-                                  }
+                                  stopDrawing();
                                 }),
                               ),
                             ),
@@ -1782,10 +1874,7 @@ class _EditorScreenState extends State<EditorScreen> {
           onDestinationSelected: (i) => setState(() {
             tab = Tab.values[i];
             panel = null;
-            if (drawing) {
-              drawing = false;
-              commit();
-            }
+            stopDrawing();
           }),
           destinations: const [
             NavigationDestination(icon: Icon(Icons.style), label: 'Styles'),

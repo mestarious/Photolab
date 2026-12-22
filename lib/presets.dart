@@ -65,6 +65,8 @@ const _notStyle = {
   'rotation',
   'text',
   'imageId',
+  'imageRadius',
+  'imageFilter',
   'strokes',
   'visible',
   'locked',
@@ -205,7 +207,13 @@ final List<Map<String, dynamic>> builtinStyles = [
     ),
   ),
   styleOf(
-    Layer(kind: LayerKind.text, font: 'Great Vibes', color: const Color(0xFFFFD700), shadowBlur: 6, shadowColor: Colors.black54),
+    Layer(
+      kind: LayerKind.text,
+      font: 'Great Vibes',
+      color: const Color(0xFFFFD700),
+      shadowBlur: 6,
+      shadowColor: Colors.black54,
+    ),
   ),
 ];
 

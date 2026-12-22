@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:image/image.dart' as img;
@@ -12,20 +11,28 @@ import 'package:path_provider/path_provider.dart';
 import 'models.dart';
 import 'render.dart';
 
-/// Decodes [bytes], downsizes so the longest side is at most [maxSide], returns PNG bytes + size.
+/// Decodes [bytes], downsizes so the longest side is at most [maxSide], returns image bytes + size.
 Future<(Uint8List, Size)> loadScaled(Uint8List bytes, {int maxSide = 2048}) async {
-  final probe = await ui.instantiateImageCodec(bytes);
-  final first = (await probe.getNextFrame()).image;
-  final w = first.width, h = first.height;
-  first.dispose();
-  final f = maxSide / (w > h ? w : h);
-  if (f >= 1) {
-    return (bytes, Size(w.toDouble(), h.toDouble()));
-  }
-  final codec = await ui.instantiateImageCodec(bytes, targetWidth: (w * f).round(), targetHeight: (h * f).round());
+  var scaled = false;
+  // One decode straight to the target size: a full-size decode of a big photo can run a phone out of memory.
+  final codec = await ui.instantiateImageCodecWithSize(
+    await ui.ImmutableBuffer.fromUint8List(bytes),
+    getTargetSize: (w, h) {
+      scaled = w > maxSide || h > maxSide;
+      if (!scaled) return const ui.TargetImageSize();
+      return w >= h ? ui.TargetImageSize(width: maxSide) : ui.TargetImageSize(height: maxSide);
+    },
+  );
   final im = (await codec.getNextFrame()).image;
-  final data = await im.toByteData(format: ui.ImageByteFormat.png);
+  codec.dispose();
   final size = Size(im.width.toDouble(), im.height.toDouble());
+  // Crop and Remove BG can't read every format the phone can (HEIC), so anything but JPEG/PNG is converted.
+  final editable = bytes.length > 1 && ((bytes[0] == 0xFF && bytes[1] == 0xD8) || (bytes[0] == 0x89 && bytes[1] == 0x50));
+  if (!scaled && editable) {
+    im.dispose();
+    return (bytes, size);
+  }
+  final data = await im.toByteData(format: ui.ImageByteFormat.png);
   im.dispose();
   return (data!.buffer.asUint8List(), size);
 }
@@ -52,18 +59,33 @@ class ProjectInfo {
   ProjectInfo(this.id, this.thumb, this.modified);
 }
 
+void _replaceFile(String path, String text) {
+  File('$path.tmp')
+    ..writeAsStringSync(text, flush: true)
+    ..renameSync(path);
+}
+
+/// Images first, then project.json swapped in, then unused images dropped:
+/// being killed halfway never loses the previous copy.
+void _writeDir(Directory dir, Doc doc) {
+  final keep = doc.imageIds;
+  for (final id in keep) {
+    final b = imageStore[id];
+    final f = File('${dir.path}/img_$id');
+    if (b != null && (!f.existsSync() || f.lengthSync() != b.length)) f.writeAsBytesSync(b);
+  }
+  _replaceFile('${dir.path}/project.json', jsonEncode(doc.toJson()));
+  for (final f in dir.listSync().whereType<File>()) {
+    final n = f.uri.pathSegments.last;
+    if (n.startsWith('img_') && !keep.contains(n.substring(4))) f.deleteSync();
+  }
+}
+
 Future<String> saveProject(Doc doc, Uint8List? thumbPng, {String? id}) async {
   id ??= newId();
   final dir = Directory('${(await _dir('projects')).path}/$id')..createSync(recursive: true);
-  for (final f in dir.listSync()) {
-    f.deleteSync();
-  }
-  for (final imgId in doc.imageIds) {
-    final b = imageStore[imgId];
-    if (b != null) File('${dir.path}/img_$imgId').writeAsBytesSync(b);
-  }
+  _writeDir(dir, doc);
   if (thumbPng != null) File('${dir.path}/thumb.png').writeAsBytesSync(thumbPng);
-  File('${dir.path}/project.json').writeAsStringSync(jsonEncode(doc.toJson()));
   return id;
 }
 
@@ -96,7 +118,18 @@ Future<void> deleteProject(String id) async {
   if (dir.existsSync()) dir.deleteSync(recursive: true);
 }
 
+Future<void> duplicateProject(String id) async {
+  final root = (await _dir('projects')).path;
+  final to = Directory('$root/${newId()}')..createSync();
+  for (final f in Directory('$root/$id').listSync().whereType<File>()) {
+    f.copySync('${to.path}/${f.uri.pathSegments.last}');
+  }
+}
+
 // ---------- Custom fonts ----------
+
+/// Same name at import and at startup, or projects lose their font after a restart.
+String _fontFamily(String fileName) => fileName.split('.').first.replaceAll(RegExp(r'[^A-Za-z0-9_ -]'), '');
 
 Future<void> _register(String family, Uint8List bytes) async {
   final loader = FontLoader(family)..addFont(Future.value(ByteData.sublistView(bytes)));
@@ -107,15 +140,16 @@ Future<void> _register(String family, Uint8List bytes) async {
 Future<void> loadCustomFonts() async {
   for (final f in (await _dir('fonts')).listSync().whereType<File>()) {
     try {
-      await _register(f.uri.pathSegments.last.split('.').first, f.readAsBytesSync());
+      await _register(_fontFamily(f.uri.pathSegments.last), f.readAsBytesSync());
     } catch (_) {}
   }
 }
 
 Future<String> importFont(String fileName, Uint8List bytes) async {
-  final family = fileName.split('.').first.replaceAll(RegExp(r'[^A-Za-z0-9_ -]'), '');
+  var family = _fontFamily(fileName);
+  if (family.isEmpty) family = 'Font ${newId()}'; // file name without any latin letters
   await _register(family, bytes);
-  File('${(await _dir('fonts')).path}/$fileName').writeAsBytesSync(bytes);
+  File('${(await _dir('fonts')).path}/$family.${fileName.split('.').last}').writeAsBytesSync(bytes);
   return family;
 }
 
@@ -140,17 +174,11 @@ Uint8List pngToJpg(Uint8List png, int quality) {
 // ---------- Autosave ----------
 
 Future<void> autosave(Doc doc) async {
-  final dir = await _dir('autosave');
-  final keep = doc.imageIds;
-  for (final f in dir.listSync().whereType<File>()) {
-    final n = f.uri.pathSegments.last;
-    if (n.startsWith('img_') && !keep.contains(n.substring(4))) f.deleteSync();
+  try {
+    _writeDir(await _dir('autosave'), doc);
+  } catch (e) {
+    debugPrint('Autosave failed: $e'); // runs unattended; an explicit save reports its own errors
   }
-  for (final id in keep) {
-    final f = File('${dir.path}/img_$id');
-    if (!f.existsSync() && imageStore[id] != null) f.writeAsBytesSync(imageStore[id]!);
-  }
-  File('${dir.path}/project.json').writeAsStringSync(jsonEncode(doc.toJson()));
 }
 
 Future<Doc?> recoverAutosave() async {
@@ -176,8 +204,17 @@ Uint8List exportProjectFile(Doc doc) => utf8.encode(
 Doc importProjectFile(Uint8List bytes) {
   final j = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
   if (j['format'] != 'photolab') throw const FormatException('Not a Photolab project file');
-  (j['images'] as Map<String, dynamic>).forEach((id, b64) => imageStore[id] = base64Decode(b64));
-  return Doc.fromJson(j['doc']);
+  final doc = Doc.fromJson(j['doc']);
+  // The file can come from anyone: ids become file names, and the size becomes a GPU texture.
+  if (doc.imageIds.any((id) => !RegExp(r'^\w+$').hasMatch(id)) ||
+      !(doc.width >= 1 && doc.height >= 1 && doc.width <= maxCanvasSide && doc.height <= maxCanvasSide)) {
+    throw const FormatException('Damaged project file');
+  }
+  final images = j['images'] as Map<String, dynamic>;
+  for (final id in doc.imageIds) {
+    if (images[id] != null) imageStore[id] = base64Decode(images[id]);
+  }
+  return doc;
 }
 
 // ---------- Saved text styles ----------
@@ -187,8 +224,13 @@ Future<File> _stylesFile() async => File('${(await getApplicationDocumentsDirect
 Future<List<Map<String, dynamic>>> loadUserStyles() async {
   final f = await _stylesFile();
   if (!f.existsSync()) return [];
-  return (jsonDecode(f.readAsStringSync()) as List).cast<Map<String, dynamic>>();
+  try {
+    return (jsonDecode(f.readAsStringSync()) as List).cast<Map<String, dynamic>>().toList();
+  } catch (e) {
+    debugPrint('Saved styles unreadable: $e');
+    return [];
+  }
 }
 
 Future<void> saveUserStyles(List<Map<String, dynamic>> styles) async =>
-    (await _stylesFile()).writeAsStringSync(jsonEncode(styles));
+    _replaceFile((await _stylesFile()).path, jsonEncode(styles));

@@ -84,9 +84,16 @@ ui.Image? texture(String? id) {
     decodeImageFromList(bytes).then((im) {
       _textures[id] = im;
       textureTick.value++;
-    });
+    }, onError: (Object e) => debugPrint('Texture $id unreadable: $e'));
   }
   return null;
+}
+
+/// Frees images of closed projects; without this every edited photo stays in memory until the app is killed.
+void releaseImages(Set<String> keep) {
+  imageStore.removeWhere((id, _) => !keep.contains(id));
+  _textures.removeWhere((id, _) => !keep.contains(id));
+  layerKeys.clear();
 }
 
 final ui.Image _placeholder = (() {
@@ -117,6 +124,9 @@ TextStyle textBaseStyle(Layer l) => fontStyle(
   ),
 );
 
+/// Text whose first letter is Hebrew/Arabic-script (Urdu, Persian...) reads right to left.
+bool isRtl(String t) => RegExp(r'^[^A-Za-z\u00C0-\u024F\u0900-\u097F]*[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]').hasMatch(t);
+
 /// Lays out a text layer once (straight or curved) and can draw it with any paint.
 class TextShape {
   final Layer l;
@@ -135,8 +145,10 @@ class TextShape {
       return;
     }
     final text = l.text.replaceAll('\n', ' ');
-    for (final r in text.runes) {
-      final ch = String.fromCharCode(r);
+    // Joined scripts are placed word by word (their letters must stay connected), others by
+    // whole characters so emoji and accents don't split.
+    final units = isRtl(text) ? text.split(' ').reversed.expand((w) => [' ', w]).skip(1) : text.characters;
+    for (final ch in units) {
       final tp = _tp(ch, Paint());
       _chars.add(ch);
       _w.add(tp.width);
@@ -171,7 +183,7 @@ class TextShape {
       style: base.copyWith(foreground: p, decorationColor: p.color),
     ),
     textAlign: l.align,
-    textDirection: TextDirection.ltr,
+    textDirection: isRtl(t) ? TextDirection.rtl : TextDirection.ltr,
   )..layout();
 
   void draw(Canvas c, Paint p, Offset at) {
@@ -469,7 +481,7 @@ class ShapePainter extends CustomPainter {
         path.shift(Offset(l.shadowDx, l.shadowDy)),
         Paint()
           ..color = l.shadowColor
-          ..style = open ? PaintingStyle.stroke : PaintingStyle.fill
+          ..style = open || !l.fill ? PaintingStyle.stroke : PaintingStyle.fill
           ..strokeWidth = lineW
           ..strokeCap = StrokeCap.round
           ..maskFilter = MaskFilter.blur(BlurStyle.normal, l.shadowBlur / 2 + .01),
@@ -497,7 +509,6 @@ class ShapePainter extends CustomPainter {
         ..strokeJoin = StrokeJoin.round
         ..strokeWidth = lineW;
       c.drawPath(path, p);
-      // Arrow head for an open curve drawn as "arrow line".
     }
     if (editPoints && l.shape == ShapeKind.bezier) {
       final b = l.bezier;
@@ -758,6 +769,8 @@ Matrix4 layerMatrix(Layer l) => Matrix4.identity()
 /// Keys to measure each layer's on-canvas size (for alignment tools).
 final Map<String, GlobalKey> layerKeys = {};
 
+Widget _brokenImage(BuildContext _, Object _, StackTrace? _) => const Icon(Icons.broken_image, size: 100);
+
 Widget layerContent(Layer l, {bool editPoints = false}) {
   switch (l.kind) {
     case LayerKind.text:
@@ -769,9 +782,18 @@ Widget layerContent(Layer l, {bool editPoints = false}) {
       );
     case LayerKind.image:
       final bytes = imageStore[l.imageId];
-      return bytes == null
-          ? const SizedBox(width: 10, height: 10)
-          : Image.memory(bytes, width: l.imageWidth, gaplessPlayback: true, filterQuality: FilterQuality.medium);
+      if (bytes == null) return const SizedBox(width: 10, height: 10);
+      Widget im = Image.memory(
+        bytes,
+        width: l.imageWidth,
+        gaplessPlayback: true,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: _brokenImage,
+      );
+      if (l.imageFilter != 'None') {
+        im = ColorFiltered(colorFilter: ColorFilter.matrix(filterPresets[l.imageFilter] ?? identity), child: im);
+      }
+      return l.imageRadius > 0 ? ClipRRect(borderRadius: BorderRadius.circular(l.imageRadius), child: im) : im;
     case LayerKind.drawing:
       return const SizedBox();
   }
@@ -841,7 +863,31 @@ Widget background(Doc d) {
   final hasImage = bytes != null;
   Widget layer = bg;
   if (hasImage) {
-    Widget img = Image.memory(bytes, fit: BoxFit.cover, width: d.width, height: d.height, gaplessPlayback: true);
+    Widget photo(BoxFit fit) => Image.memory(
+      bytes,
+      fit: fit,
+      width: d.width,
+      height: d.height,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: _brokenImage,
+    );
+    final sigma = math.min(d.width, d.height) / 30;
+    Widget img = switch (d.bgFit) {
+      BgFit.fill => photo(BoxFit.cover),
+      BgFit.fit => photo(BoxFit.contain),
+      BgFit.stretch => photo(BoxFit.fill),
+      BgFit.blur => Stack(
+        fit: StackFit.expand,
+        children: [
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp),
+            child: photo(BoxFit.cover),
+          ),
+          photo(BoxFit.contain),
+        ],
+      ),
+    };
     if (d.bgFlipX || d.bgFlipY) {
       img = Transform(
         alignment: Alignment.center,
@@ -974,6 +1020,7 @@ class Checkerboard extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     const cell = 24.0;
+    c.clipRect(Offset.zero & s); // the last cells are cut off at the edge
     final p = Paint()..color = const Color(0xFFCCCCCC);
     c.drawRect(Offset.zero & s, Paint()..color = Colors.white);
     for (var y = 0.0; y < s.height; y += cell) {

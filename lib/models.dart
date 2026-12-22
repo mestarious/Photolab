@@ -1,10 +1,14 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
 /// In-memory image bytes, referenced by id from layers so undo snapshots stay small.
 final Map<String, Uint8List> imageStore = {};
 
-String newId() => DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+int _idSeq = 0;
+
+/// The counter keeps ids unique when several are made within one microsecond.
+String newId() => '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_${(_idSeq++).toRadixString(36)}';
 
 String putImage(Uint8List bytes) {
   final id = newId();
@@ -17,6 +21,19 @@ int _c(Color c) => c.toARGB32();
 enum LayerKind { text, shape, image, drawing }
 
 enum ShapeKind { rectangle, roundedRect, circle, triangle, star, heart, line, arrow, bezier, hexagon, pentagon, diamond }
+
+const maxCanvasSide = 4096.0;
+
+bool validCanvas(double w, double h) => w >= 16 && h >= 16 && w <= maxCanvasSide && h <= maxCanvasSide;
+
+/// Canvas size for a w:h aspect ratio: short side 1080, long side capped at [maxCanvasSide].
+Size sizeForRatio(double w, double h) {
+  final k = math.min(1080 / math.min(w, h), maxCanvasSide / math.max(w, h));
+  return Size((w * k).roundToDouble(), (h * k).roundToDouble());
+}
+
+/// How the background photo sits on a canvas with a different aspect ratio.
+enum BgFit { fill, fit, blur, stretch }
 
 class Stroke {
   List<Offset> points;
@@ -89,7 +106,8 @@ class Layer {
 
   // Image
   String? imageId;
-  double imageWidth;
+  double imageWidth, imageRadius;
+  String imageFilter;
 
   // Drawing
   List<Stroke> strokes;
@@ -153,6 +171,8 @@ class Layer {
     this.fill = true,
     this.imageId,
     this.imageWidth = 500,
+    this.imageRadius = 0,
+    this.imageFilter = 'None',
     List<Stroke>? strokes,
   }) : id = id ?? newId(),
        strokes = strokes ?? [],
@@ -220,6 +240,8 @@ class Layer {
     'fill': fill,
     'imageId': imageId,
     'imageWidth': imageWidth,
+    'imageRadius': imageRadius,
+    'imageFilter': imageFilter,
     'strokes': [for (final s in strokes) s.toJson()],
   };
 
@@ -286,6 +308,8 @@ class Layer {
       fill: j['fill'],
       imageId: j['imageId'],
       imageWidth: d('imageWidth'),
+      imageRadius: d('imageRadius'),
+      imageFilter: j['imageFilter'] ?? 'None',
       strokes: [for (final s in j['strokes']) Stroke.fromJson(s)],
     );
   }
@@ -341,6 +365,7 @@ class Doc {
   Color? bgGradientEnd;
   String? bgImageId;
   bool bgFlipX = false, bgFlipY = false;
+  BgFit bgFit = BgFit.fill;
   Adjust adjust = Adjust();
   Color borderColor = const Color(0xFFFFFFFF);
   double borderWidth = 0;
@@ -356,6 +381,7 @@ class Doc {
     'bgImageId': bgImageId,
     'bgFlipX': bgFlipX,
     'bgFlipY': bgFlipY,
+    'bgFit': bgFit.index,
     'adjust': adjust.toJson(),
     'borderColor': _c(borderColor),
     'borderWidth': borderWidth,
@@ -372,6 +398,7 @@ class Doc {
         )
         ..bgFlipX = j['bgFlipX']
         ..bgFlipY = j['bgFlipY']
+        ..bgFit = BgFit.values[j['bgFit'] ?? 0]
         ..adjust = Adjust.fromJson(j['adjust'])
         ..borderColor = Color(j['borderColor'])
         ..borderWidth = (j['borderWidth'] as num).toDouble()
