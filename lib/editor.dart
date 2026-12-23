@@ -59,7 +59,9 @@ class _EditorScreenState extends State<EditorScreen> {
   void initState() {
     super.initState();
     past.add(jsonEncode(doc.toJson()));
-    loadUserStyles().then((s) => setState(() => userStyles = s));
+    loadUserStyles().then((s) {
+      if (mounted) setState(() => userStyles = s);
+    }, onError: (_) {});
   }
 
   @override
@@ -154,12 +156,15 @@ class _EditorScreenState extends State<EditorScreen> {
 
   // ---------- Pickers ----------
 
-  Future<Uint8List?> pickImage(ImageSource src) async {
+  /// Picks a photo, downsized so the longest side is at most [maxSide]. Null if cancelled or unreadable.
+  Future<(Uint8List, Size)?> pickImage(ImageSource src, {int maxSide = 2048}) async {
     try {
-      final f = await ImagePicker().pickImage(source: src);
-      return await f?.readAsBytes();
+      // Let the platform shrink big camera photos first, so a 50 MP shot isn't decoded at full size.
+      final f = await ImagePicker().pickImage(source: src, maxWidth: maxSide.toDouble(), maxHeight: maxSide.toDouble());
+      if (f == null) return null;
+      return await loadScaled(await f.readAsBytes(), maxSide: maxSide);
     } catch (e) {
-      toast('Could not open image: $e');
+      if (mounted) toast('Could not open image: $e');
       return null;
     }
   }
@@ -169,9 +174,9 @@ class _EditorScreenState extends State<EditorScreen> {
     ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 2)));
 
   Future<void> setBackgroundPhoto(ImageSource src) async {
-    final b = await pickImage(src);
-    if (b == null) return;
-    final (bytes, size) = await loadScaled(b);
+    final picked = await pickImage(src);
+    if (picked == null) return;
+    final (bytes, size) = picked;
     resizeCanvas(size.width, size.height);
     doc.bgImageId = putImage(bytes);
     doc.bgFlipX = doc.bgFlipY = false;
@@ -193,9 +198,9 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> addImageLayer(ImageSource src) async {
-    final b = await pickImage(src);
-    if (b == null) return;
-    final (bytes, size) = await loadScaled(b, maxSide: 1600);
+    final picked = await pickImage(src, maxSide: 1600);
+    if (picked == null) return;
+    final (bytes, size) = picked;
     addLayer(
       Layer(
         kind: LayerKind.image,
@@ -526,11 +531,18 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
-  Future<void> saveProj() async {
-    final thumb = await capture(pixelRatio: 360 / math.max(doc.width, doc.height));
-    projectId = await saveProject(doc, thumb, id: projectId);
+  /// Returns false if saving failed (e.g. storage full), so callers don't leave with unsaved work.
+  Future<bool> saveProj() async {
+    try {
+      final thumb = await capture(pixelRatio: 360 / math.max(doc.width, doc.height));
+      projectId = await saveProject(doc, thumb, id: projectId);
+    } catch (e) {
+      if (mounted) toast('Could not save project: $e');
+      return false;
+    }
     dirty = false;
-    toast('Project saved');
+    if (mounted) toast('Project saved');
+    return true;
   }
 
   Future<void> exportDialog({bool share = false}) async {
@@ -569,8 +581,10 @@ class _EditorScreenState extends State<EditorScreen> {
               Wrap(
                 spacing: 6,
                 children: [
+                  // Above ~4096 px the capture can run out of memory or past the GPU texture limit.
                   for (final s in [.5, 1.0, 1.5, 2.0])
-                    ChoiceChip(label: Text('${s}x'), selected: scale == s, onSelected: (_) => set(() => scale = s)),
+                    if (s <= 1 || math.max(doc.width, doc.height) * s <= 4096)
+                      ChoiceChip(label: Text('${s}x'), selected: scale == s, onSelected: (_) => set(() => scale = s)),
                 ],
               ),
               if (!jpg)
@@ -588,13 +602,13 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     if (go != true) return;
-    var bytes = await capture(pixelRatio: scale);
-    if (jpg) {
-      final png = bytes, q = quality.round();
-      bytes = await pngToJpgAsync(png, q);
-    }
     final ext = jpg ? 'jpg' : 'png';
     try {
+      var bytes = await capture(pixelRatio: scale);
+      if (jpg) {
+        final png = bytes, q = quality.round();
+        bytes = await pngToJpgAsync(png, q);
+      }
       if (share) {
         final f = await writeTemp(bytes, ext);
         await SharePlus.instance.share(ShareParams(files: [XFile(f.path)]));
@@ -604,13 +618,17 @@ class _EditorScreenState extends State<EditorScreen> {
         toast('Saved to gallery');
       }
     } catch (e) {
-      toast('Export failed: $e');
+      if (mounted) toast('Export failed: $e');
     }
   }
 
   Future<void> exportProject() async {
-    final f = await writeTemp(exportProjectFile(doc), 'plab');
-    await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Photo Editor 360 project'));
+    try {
+      final f = await writeTemp(exportProjectFile(doc), 'plab');
+      await SharePlus.instance.share(ShareParams(files: [XFile(f.path)], text: 'Photo Editor 360 project'));
+    } catch (e) {
+      if (mounted) toast('Export failed: $e');
+    }
   }
 
   Future<void> openProjectFile() async {
@@ -1318,9 +1336,9 @@ class _EditorScreenState extends State<EditorScreen> {
               icon: const Icon(Icons.image),
               label: const Text('Pick texture photo'),
               onPressed: () async {
-                final b = await pickImage(ImageSource.gallery);
-                if (b == null) return;
-                final (bytes, _) = await loadScaled(b, maxSide: 1200);
+                final picked = await pickImage(ImageSource.gallery, maxSide: 1200);
+                if (picked == null) return;
+                final (bytes, _) = picked;
                 l.textureId = putImage(bytes);
                 commit();
               },
@@ -1640,7 +1658,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ),
     );
-    if (r == 'save') await saveProj();
+    if (r == 'save') return saveProj();
     return r != null;
   }
 
@@ -1648,13 +1666,18 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget build(BuildContext context) {
     final l = sel;
     if (fullscreen) {
-      return Scaffold(
-        backgroundColor: Colors.black,
-        body: GestureDetector(
-          onTap: () => setState(() => fullscreen = false),
-          child: SafeArea(
-            child: Center(
-              child: FittedBox(child: IgnorePointer(child: canvasView(doc))),
+      // Back leaves the preview instead of closing the editor without the save prompt.
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) => setState(() => fullscreen = false),
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: GestureDetector(
+            onTap: () => setState(() => fullscreen = false),
+            child: SafeArea(
+              child: Center(
+                child: FittedBox(child: IgnorePointer(child: canvasView(doc))),
+              ),
             ),
           ),
         ),

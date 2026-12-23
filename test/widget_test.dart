@@ -239,4 +239,29 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('back in full screen preview returns to the editor, not home', (t) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (ctx) => TextButton(
+            onPressed: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => EditorScreen(Doc(400, 300)))),
+            child: const Text('home'),
+          ),
+        ),
+      ),
+    );
+    await t.tap(find.text('home'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(PopupMenuButton<String>));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Full screen preview'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Layers'), findsNothing);
+
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Layers'), findsOneWidget);
+    expect(find.text('home'), findsNothing);
+  });
 }

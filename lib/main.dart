@@ -63,6 +63,20 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _refresh();
+    _recoverLostPhoto();
+  }
+
+  /// Android may kill the app while the camera is open; the photo then arrives here on restart.
+  Future<void> _recoverLostPhoto() async {
+    try {
+      final r = await ImagePicker().retrieveLostData();
+      final f = r.file;
+      if (r.isEmpty || f == null) return;
+      final (bytes, size) = await loadScaled(await f.readAsBytes());
+      if (mounted) _open(Doc(size.width, size.height, bgImageId: putImage(bytes)));
+    } catch (_) {
+      // Nothing usable to recover; carry on to the home screen.
+    }
   }
 
   Future<void> _refresh() async {
@@ -106,10 +120,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _photo(ImageSource src) async {
-    final f = await ImagePicker().pickImage(source: src);
-    if (f == null) return;
-    final (bytes, size) = await loadScaled(await f.readAsBytes());
-    _open(Doc(size.width, size.height, bgImageId: putImage(bytes)));
+    try {
+      // Let the platform shrink big camera photos first, so a 50 MP shot isn't decoded at full size.
+      final f = await ImagePicker().pickImage(source: src, maxWidth: 2048, maxHeight: 2048);
+      if (f == null) return;
+      final (bytes, size) = await loadScaled(await f.readAsBytes());
+      if (mounted) _open(Doc(size.width, size.height, bgImageId: putImage(bytes)));
+    } catch (e) {
+      _snack('Could not open image: $e');
+    }
+  }
+
+  void _snack(String m) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
   Future<void> _openFile() async {
@@ -118,7 +141,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       _open(importProjectFile(await pf.readAsBytes()));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not open: $e')));
+      _snack('Could not open: $e');
     }
   }
 
@@ -214,7 +237,13 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 for (final p in projects)
                   GestureDetector(
-                    onTap: () async => _open(await loadProject(p.id), id: p.id),
+                    onTap: () async {
+                      try {
+                        _open(await loadProject(p.id), id: p.id);
+                      } catch (e) {
+                        _snack('Could not open project: $e');
+                      }
+                    },
                     onLongPress: () async {
                       final ok = await showDialog<bool>(
                         context: context,

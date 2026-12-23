@@ -136,7 +136,15 @@ class _EraserScreenState extends State<EraserScreen> {
   }
 
   Future<void> _init() async {
-    final decoded = await decodeRgba(widget.bytes, 1500);
+    final (Uint8List, int, int) decoded;
+    try {
+      decoded = await decodeRgba(widget.bytes, 1500);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not open this image')));
+      Navigator.pop(context);
+      return;
+    }
     orig = decoded.$1;
     cur = orig;
     w = decoded.$2;
@@ -156,6 +164,8 @@ class _EraserScreenState extends State<EraserScreen> {
   }
 
   Future<void> _apply(Future<Uint8List> Function(Uint8List px) op) async {
+    // One edit at a time: a second tap mid-edit would start from stale pixels and its result would be lost.
+    if (busy) return;
     setState(() => busy = true);
     undo.add(cur);
     if (undo.length > 15) undo.removeAt(0);
