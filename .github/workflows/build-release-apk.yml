@@ -15,7 +15,8 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          # Java 21: release lint (AGP 9) calls List.removeLast(), missing on Java 17.
+          java-version: '21'
 
       - uses: subosito/flutter-action@v2
         with:
